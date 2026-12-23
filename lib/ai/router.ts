@@ -6,8 +6,6 @@ import { runNanoBanana } from "@/lib/ai/image/nano-banana";
 import { runOpenAiImage } from "@/lib/ai/image/openai-image";
 import { runSeedream } from "@/lib/ai/image/seedream";
 import type { GenerateImageInput } from "@/lib/ai/image/types";
-import { runSeedance } from "@/lib/ai/video/seedance";
-import type { GenerateVideoInput } from "@/lib/ai/video/types";
 import { notConfiguredResult, pendingIntegrationResult } from "@/lib/ai/shared";
 
 const IMAGE_RUNNERS: Record<string, (input: GenerateImageInput) => ReturnType<typeof runOpenAiImage>> = {
@@ -15,10 +13,6 @@ const IMAGE_RUNNERS: Record<string, (input: GenerateImageInput) => ReturnType<ty
   seedream: runSeedream,
   "nano-banana": runNanoBanana,
   grok: runGrok,
-};
-
-const VIDEO_RUNNERS: Record<string, (input: GenerateVideoInput) => ReturnType<typeof runSeedance>> = {
-  seedance: runSeedance,
 };
 
 export async function runImageModel(modelId: string, input: GenerateImageInput) {
@@ -30,21 +24,6 @@ export async function runImageModel(modelId: string, input: GenerateImageInput) 
     return notConfiguredResult(model.label, model.envKey);
   }
   const runner = IMAGE_RUNNERS[modelId];
-  if (!runner) {
-    return pendingIntegrationResult(model.label);
-  }
-  return runner(input);
-}
-
-export async function runVideoModel(modelId: string, input: GenerateVideoInput) {
-  const model = getModelById(modelId);
-  if (!model || model.kind !== "video") {
-    return { ...notConfiguredResult(modelId, "unknown"), configured: false };
-  }
-  if (!isModelConfigured(model)) {
-    return notConfiguredResult(model.label, model.envKey);
-  }
-  const runner = VIDEO_RUNNERS[modelId];
   if (!runner) {
     return pendingIntegrationResult(model.label);
   }

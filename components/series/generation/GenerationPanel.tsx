@@ -3,22 +3,30 @@
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { generateTakesAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/generation-actions";
+import {
+  generateTakesAction,
+  setSceneVideoModelAction,
+} from "@/app/(app)/series/[id]/episodes/[episodeId]/generation-actions";
 import { getMyCreditBalanceAction } from "@/app/(app)/credits/balance-action";
-import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { ICON_MD, ICON_STROKE } from "@/components/ui/icon";
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
+import {
+  VIDEO_MODELS,
+  clampVideoDuration,
+  estimateVideoUsd,
+  resolveSceneVideoModel,
+  resolveVideoResolution,
+  type VideoModelOption,
+} from "@/lib/ai/video/catalog";
+import { formatUsd } from "@/lib/credits/format";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import {
   SEEDANCE_AUDIO_MODE_OPTIONS,
   SEEDANCE_AUDIO_MODE_SUMMARY,
-  SEEDANCE_DURATION_OPTIONS,
   type GenerationQualityMode,
   type SeedanceAudioMode,
   normalizeSeedanceAudioMode,
-  resolveQualitySettings,
 } from "@/lib/ai/video/seedance-constants";
 import {
   SHOT_INTENTS,
@@ -35,7 +43,9 @@ interface GenerationPanelProps {
   sceneId: string;
   seriesId: string;
   episodeId: string;
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
+  /** Saved on the shot; empty means the studio default. */
+  videoModelId?: string | null;
   scenePrompt?: string | null;
   shotIntent?: string | null;
   audioMode?: string | null;
@@ -43,7 +53,7 @@ interface GenerationPanelProps {
   resolvedReferences?: ResolvedReference[];
 }
 
-function formatSeedanceRefLabel(ref: ResolvedReference): string {
+function formatReferenceLabel(ref: ResolvedReference): string {
   if (ref.type === "location") return ref.label;
   if (ref.type === "character_sheet") {
     const name = ref.label.split(" · ")[0] ?? ref.label;
@@ -52,25 +62,14 @@ function formatSeedanceRefLabel(ref: ResolvedReference): string {
   return ref.label.replace(/ \(headshot.*\)/i, "");
 }
 
-function seedanceReferenceLabels(refs: ResolvedReference[]): string[] {
+function boundReferenceLabels(refs: ResolvedReference[]): string[] {
   return refs
     .filter(
       (ref) =>
         (ref.type === "character_sheet" || ref.type === "location" || ref.type === "ingredient") &&
         ref.assetUrls.length > 0,
     )
-    .map(formatSeedanceRefLabel);
-}
-
-function clampDuration(seconds: number | null | undefined): number {
-  const fallback = 8;
-  const value = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) : fallback;
-  const clamped = Math.min(15, Math.max(4, value));
-  return SEEDANCE_DURATION_OPTIONS.includes(clamped as (typeof SEEDANCE_DURATION_OPTIONS)[number])
-    ? clamped
-    : SEEDANCE_DURATION_OPTIONS.reduce((prev, curr) =>
-        Math.abs(curr - clamped) < Math.abs(prev - clamped) ? curr : prev,
-      );
+    .map(formatReferenceLabel);
 }
 
 function shotIntentSummary(intent: ShotIntent): string {
@@ -95,7 +94,8 @@ export function GenerationPanel({
   sceneId,
   seriesId,
   episodeId,
-  seedanceConfigured,
+  videoModels,
+  videoModelId = null,
   scenePrompt = "",
   shotIntent: segmentShotIntent = null,
   audioMode: segmentAudioMode = null,
@@ -106,7 +106,15 @@ export function GenerationPanel({
   const [pending, startTransition] = useTransition();
   const [takeCount, setTakeCount] = useState(1);
   const [quality, setQuality] = useState<GenerationQualityMode>("final");
-  const [duration, setDuration] = useState(() => clampDuration(segmentDurationSeconds));
+  const [modelId, setModelId] = useState(videoModelId);
+  const model = resolveSceneVideoModel(modelId);
+  const configuredIds = useMemo(
+    () => new Set(videoModels.filter((option) => option.configured).map((option) => option.id)),
+    [videoModels],
+  );
+  const [duration, setDuration] = useState(() =>
+    clampVideoDuration(resolveSceneVideoModel(videoModelId), segmentDurationSeconds),
+  );
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [shotIntentOverride, setShotIntentOverride] = useState<ShotIntent | null>(null);
   const [audioModeOverride, setAudioModeOverride] = useState<SeedanceAudioMode | null>(null);
@@ -134,32 +142,26 @@ export function GenerationPanel({
     [audioModeOverride, segmentAudioMode],
   );
 
-  const qualitySettings = useMemo(() => resolveQualitySettings(quality), [quality]);
+  const resolution = resolveVideoResolution(model, quality);
+  const priced = { modelId: model.id, resolution, durationSeconds: duration };
+  const estimatedCost = estimateVideoCredits(priced) * takeCount;
+  const estimatedUsd = estimateVideoUsd(priced) * takeCount;
 
-  const estimatedCostPerTake = useMemo(
-    () =>
-      estimateVideoCredits({
-        tier: qualitySettings.tier,
-        resolution: qualitySettings.resolution,
-        durationSeconds: duration,
-      }),
-    [qualitySettings, duration],
-  );
-
-  const estimatedCost = estimatedCostPerTake * takeCount;
-
-  const seedanceRefLabels = useMemo(
-    () => seedanceReferenceLabels(resolvedReferences),
+  const referenceLabels = useMemo(
+    () => boundReferenceLabels(resolvedReferences),
     [resolvedReferences],
   );
-  const canGenerate = seedanceConfigured && seedanceRefLabels.length > 0;
+  const canGenerate = configuredIds.has(model.id) && referenceLabels.length > 0;
 
   useEffect(() => {
-    setDuration(clampDuration(segmentDurationSeconds));
+    setModelId(videoModelId);
+    setDuration(clampVideoDuration(resolveSceneVideoModel(videoModelId), segmentDurationSeconds));
     setShotIntentOverride(null);
     setAudioModeOverride(null);
     setShowAdvanced(false);
     setTakeCount(1);
+    // A model change is handled below and must not reset the other choices.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sceneId, segmentDurationSeconds]);
 
   useEffect(() => {
@@ -173,6 +175,25 @@ export function GenerationPanel({
     });
   }, []);
 
+  function handleModelChange(nextId: string) {
+    const previousId = modelId;
+    const next = resolveSceneVideoModel(nextId);
+    setModelId(next.id);
+    setDuration((current) => clampVideoDuration(next, current));
+    startTransition(async () => {
+      const result = await setSceneVideoModelAction({
+        sceneId,
+        seriesId,
+        episodeId,
+        modelId: next.id,
+      });
+      if ("error" in result && result.error) {
+        setModelId(previousId);
+        alert(result.error);
+      }
+    });
+  }
+
   function handleGenerate() {
     if (!canGenerate) return;
 
@@ -184,6 +205,7 @@ export function GenerationPanel({
         seriesId,
         episodeId,
         quality,
+        modelId: model.id,
         durationSeconds: duration,
         takeCount,
         shotIntentOverride: showAdvanced ? shotIntentOverride ?? resolvedShotIntent : undefined,
@@ -199,7 +221,7 @@ export function GenerationPanel({
       } else {
         const takeLabel = takeCount === 1 ? "take" : `${takeCount} takes`;
         setStartedMessage(
-          `Generating ${takeLabel} from ${seedanceRefLabels.length} reference${seedanceRefLabels.length === 1 ? "" : "s"}… may take several minutes`,
+          `Generating ${takeLabel} from ${referenceLabels.length} reference${referenceLabels.length === 1 ? "" : "s"}. You can close this page; it will keep going.`,
         );
         const balance = await getMyCreditBalanceAction();
         if (balance.balance) {
@@ -219,19 +241,43 @@ export function GenerationPanel({
         <span className="studio-segment-panel-badge">This segment</span>
         <h3 className="studio-section-label mt-2">New take</h3>
         <p className="text-[10px] leading-relaxed text-muted">
-          Seedance generates video from bound references and your shot prompt. Shot intent and audio
-          are set by the co-pilot — adjust takes, quality, and duration below.
+          Video is made from the bound references and your shot prompt. Shot intent and audio are set
+          by the co-pilot.
         </p>
       </div>
 
       <div className="rounded-md border border-border/60 bg-background/30 px-3 py-2.5">
-        <p className="studio-section-label">Model</p>
-        <p className="mt-1 text-sm text-foreground">Seedance 2.0</p>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          {seedanceRefLabels.length
-            ? `References: ${seedanceRefLabels.join(", ")}`
+        <FieldLabel>Video model</FieldLabel>
+        <select
+          value={model.id}
+          onChange={(e) => handleModelChange(e.target.value)}
+          aria-label="Video model"
+          className={selectClass}
+        >
+          {VIDEO_MODELS.map((option) => {
+            const ready = configuredIds.has(option.id);
+            const rate = option.usdPerSecond[option.finalResolution] ?? 0;
+            return (
+              <option key={option.id} value={option.id} disabled={!ready}>
+                {option.label} · {formatUsd(rate)}/s{ready ? "" : " (not set up)"}
+              </option>
+            );
+          })}
+        </select>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">{model.bestFor}</p>
+        {model.accessNote ? (
+          <p className="mt-1 text-xs leading-relaxed text-amber-200">{model.accessNote}</p>
+        ) : null}
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          {referenceLabels.length
+            ? `References: ${referenceLabels.join(", ")}`
             : "Bind a character sheet or location — mention them in the prompt to auto-bind."}
         </p>
+        {referenceLabels.length > model.maxReferenceImages ? (
+          <p className="mt-1 text-xs text-amber-200">
+            {model.label} uses only the first {model.maxReferenceImages} references.
+          </p>
+        ) : null}
         <p className="mt-2 text-xs text-muted">
           Shot: {shotIntentSummary(resolvedShotIntent)} · Audio:{" "}
           {SEEDANCE_AUDIO_MODE_SUMMARY[resolvedAudioMode]}
@@ -256,7 +302,7 @@ export function GenerationPanel({
         </div>
 
         <div>
-          <FieldLabel hint="Draft is faster and cheaper; Final is higher quality.">
+          <FieldLabel hint="Draft is a cheap test; Final is what viewers see.">
             Quality
           </FieldLabel>
           <div className="studio-segmented w-full">
@@ -271,7 +317,7 @@ export function GenerationPanel({
               >
                 {mode}
                 <span className="mt-0.5 block text-[10px] normal-case text-muted">
-                  {mode === "draft" ? "480p · Fast" : "720p · Standard"}
+                  {resolveVideoResolution(model, mode)}
                 </span>
               </button>
             ))}
@@ -279,41 +325,18 @@ export function GenerationPanel({
         </div>
 
         <div>
-          <FieldLabel hint="Pre-filled from the co-pilot; adjust if needed.">Duration</FieldLabel>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="studio-stepper-btn"
-              disabled={duration <= SEEDANCE_DURATION_OPTIONS[0]}
-              onClick={() => {
-                const idx = SEEDANCE_DURATION_OPTIONS.indexOf(
-                  duration as (typeof SEEDANCE_DURATION_OPTIONS)[number],
-                );
-                if (idx > 0) setDuration(SEEDANCE_DURATION_OPTIONS[idx - 1]);
-              }}
-              aria-label="Decrease duration"
-            >
-              <Minus className={ICON_MD} strokeWidth={ICON_STROKE} aria-hidden />
-            </button>
-            <span className="min-w-[4.5rem] text-center text-sm tabular-nums">{duration}s</span>
-            <button
-              type="button"
-              className="studio-stepper-btn"
-              disabled={
-                duration >= SEEDANCE_DURATION_OPTIONS[SEEDANCE_DURATION_OPTIONS.length - 1]
-              }
-              onClick={() => {
-                const idx = SEEDANCE_DURATION_OPTIONS.indexOf(
-                  duration as (typeof SEEDANCE_DURATION_OPTIONS)[number],
-                );
-                if (idx >= 0 && idx < SEEDANCE_DURATION_OPTIONS.length - 1) {
-                  setDuration(SEEDANCE_DURATION_OPTIONS[idx + 1]);
-                }
-              }}
-              aria-label="Increase duration"
-            >
-              <Plus className={ICON_MD} strokeWidth={ICON_STROKE} aria-hidden />
-            </button>
+          <FieldLabel hint={`${model.label} makes ${model.minSeconds}–${model.maxSeconds} second clips.`}>Duration</FieldLabel>
+          <div className="flex items-center gap-3">
+            <input
+              type="range"
+              min={model.minSeconds}
+              max={model.maxSeconds}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+              aria-label="Duration in seconds"
+              className="w-full accent-accent"
+            />
+            <span className="w-10 shrink-0 text-right text-sm tabular-nums">{duration}s</span>
           </div>
         </div>
 
@@ -362,8 +385,8 @@ export function GenerationPanel({
         isAdmin={userIsAdmin}
         label={
           takeCount > 1
-            ? `${takeCount}× ${duration}s ${qualitySettings.resolution} shots`
-            : `This ${duration}s ${qualitySettings.resolution} shot`
+            ? `${takeCount}× ${duration}s ${resolution} shots · about ${formatUsd(estimatedUsd)}`
+            : `This ${duration}s ${resolution} shot · about ${formatUsd(estimatedUsd)}`
         }
       />
 
@@ -387,8 +410,10 @@ export function GenerationPanel({
         <p className="text-center text-xs text-status-progress">{startedMessage}</p>
       ) : null}
 
-      {!seedanceConfigured ? (
-        <p className="text-center text-xs text-muted">Set FAL_KEY to enable Seedance 2.0.</p>
+      {!configuredIds.has(model.id) ? (
+        <p className="text-center text-xs text-muted">
+          {model.label} is not set up. Add {model.envKeys.join(" and ")}, or pick another model.
+        </p>
       ) : null}
     </div>
   );

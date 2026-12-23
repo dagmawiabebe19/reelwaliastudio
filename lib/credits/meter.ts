@@ -39,6 +39,31 @@ export async function assertSufficientCredits(
 }
 
 /**
+ * Reserve step for work that finishes in a later request (video jobs). The job queue
+ * commits or releases the returned reservation exactly once.
+ */
+export async function reserveCreditsChecked(
+  userId: string,
+  estimateCredits: number,
+  reference: string,
+  metadata?: Record<string, unknown>,
+): Promise<string> {
+  try {
+    return await reserveCredits(userId, estimateCredits, reference, metadata);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (
+      message === "insufficient_credits" ||
+      insufficientCreditsFromMessage(message, estimateCredits, 0)
+    ) {
+      const { available } = await getBalance(userId);
+      throw new InsufficientCreditsError(estimateCredits, available);
+    }
+    throw error;
+  }
+}
+
+/**
  * Single chokepoint for paid generation: reserve once, run provider, commit actual or release on failure.
  * Admins are never blocked by insufficient credits; reserve/commit/release still run (balance may go negative).
  *

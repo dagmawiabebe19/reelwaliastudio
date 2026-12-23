@@ -6,6 +6,8 @@
  *   credits = ceil(provider_usd * MARKUP * CREDITS_PER_DOLLAR)
  */
 
+import { estimateVideoUsd } from "@/lib/ai/video/catalog";
+
 export const CREDITS_PER_DOLLAR = 10;
 export const MARKUP = 2.0;
 
@@ -175,10 +177,21 @@ function seedanceKey(tier: string, resolution: string): string {
 }
 
 export function estimateVideoCredits(input: {
+  /** Omit only for takes made before the model catalog existed (Seedance 2.0 by tier). */
+  modelId?: string;
   tier?: "standard" | "fast" | string;
   resolution: string;
   durationSeconds: number;
 }): number {
+  if (input.modelId) {
+    return usdToCredits(
+      estimateVideoUsd({
+        modelId: input.modelId,
+        resolution: input.resolution,
+        durationSeconds: input.durationSeconds,
+      }),
+    );
+  }
   const tier = input.tier ?? "fast";
   const key = seedanceKey(tier, input.resolution);
   const baseUsd =

@@ -302,7 +302,14 @@ async function main() {
     .order("created_at", { ascending: true });
   if (error) throw error;
 
+  // Takes in the job queue are finished by the app's scheduled job. Settling them here too
+  // could refund a video that is still being made.
+  const { data: jobs, error: jobsError } = await sb.from("video_jobs").select("take_id").in("take_id", (takes ?? []).map((take) => take.id));
+  if (jobsError && !["42P01", "PGRST205"].includes(jobsError.code)) throw jobsError;
+  const queuedTakeIds = new Set((jobs ?? []).map((job) => job.take_id));
+
   const filtered = (takes ?? []).filter((take) => {
+    if (queuedTakeIds.has(take.id)) return false;
     if (!args.minAge) return true;
     const ageMs = Date.now() - new Date(take.created_at).getTime();
     return ageMs >= args.minAge * 60_000;

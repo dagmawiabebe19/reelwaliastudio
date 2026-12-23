@@ -160,6 +160,8 @@ export async function runFalSafeDraftTestAction(input: {
       seriesId: input.seriesId,
       episodeId: input.episodeId,
       quality: "draft",
+      // This test exists to pass Seedance's likeness filter, so it must run on Seedance.
+      modelId: "seedance",
       takeCount: 1,
     });
     if ("error" in result && result.error) {

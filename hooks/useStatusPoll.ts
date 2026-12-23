@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 export type PollTickResult = "continue" | "transition" | "stop";
@@ -18,8 +18,9 @@ type UseStatusPollOptions = {
   onPoll: () => Promise<PollTickResult>;
   /** Refresh the RSC tree only when onPoll reports a real transition. */
   refreshOnTransition?: boolean;
-  /** Stop after this many consecutive continue ticks with no transition (zombie pending). */
+  /** Slow down after this many ticks with no change. Video can take many minutes, so never give up. */
   maxStagnantTicks?: number;
+  slowIntervalMs?: number;
 };
 
 /**
@@ -32,58 +33,40 @@ export function useStatusPoll({
   onPoll,
   refreshOnTransition = true,
   maxStagnantTicks = 40,
+  slowIntervalMs = 15_000,
 }: UseStatusPollOptions): void {
   const router = useRouter();
   const onPollRef = useRef(onPoll);
   onPollRef.current = onPoll;
-  const stagnantRef = useRef(0);
-  const inFlightRef = useRef(false);
-  const [gaveUp, setGaveUp] = useState(false);
 
   useEffect(() => {
-    if (!active) {
-      stagnantRef.current = 0;
-      setGaveUp(false);
-    }
-  }, [active]);
+    if (!active) return;
 
-  const tick = useCallback(async (): Promise<PollTickResult> => {
-    if (inFlightRef.current) return "continue";
-    inFlightRef.current = true;
-    try {
-      const result = await onPollRef.current();
-      if (result === "stop") {
-        stagnantRef.current = 0;
-        return result;
+    let cancelled = false;
+    let stagnant = 0;
+    let timer: number | undefined;
+
+    const tick = async () => {
+      let result: PollTickResult = "continue";
+      try {
+        result = await onPollRef.current();
+      } catch {
+        // A dropped connection shouldn't freeze the page; try again on the next tick.
       }
+      if (cancelled || result === "stop") return;
       if (result === "transition") {
-        stagnantRef.current = 0;
-        if (refreshOnTransition) {
-          router.refresh();
-        }
-        return result;
+        stagnant = 0;
+        if (refreshOnTransition) router.refresh();
+      } else {
+        stagnant += 1;
       }
-      stagnantRef.current += 1;
-      if (stagnantRef.current >= maxStagnantTicks) {
-        setGaveUp(true);
-        return "stop";
-      }
-      return result;
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, [maxStagnantTicks, refreshOnTransition, router]);
-
-  useEffect(() => {
-    if (!active || gaveUp) {
-      return;
-    }
+      timer = window.setTimeout(tick, stagnant >= maxStagnantTicks ? slowIntervalMs : intervalMs);
+    };
 
     void tick();
-    const interval = window.setInterval(() => {
-      void tick();
-    }, intervalMs);
-
-    return () => window.clearInterval(interval);
-  }, [active, gaveUp, intervalMs, tick]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [active, intervalMs, maxStagnantTicks, refreshOnTransition, router, slowIntervalMs]);
 }

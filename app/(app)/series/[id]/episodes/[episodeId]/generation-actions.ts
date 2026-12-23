@@ -7,14 +7,17 @@ import { formatActionError, type ActionErrorResult } from "@/lib/credits/action-
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import { isInsufficientCreditsError } from "@/lib/credits/errors";
-import { logGenerationError } from "@/lib/ai/generation/errors";
-import { createPendingTakes, executeGenerationJob } from "@/lib/ai/generation/run";
+import { queueTakes, requireConfiguredVideoModel } from "@/lib/ai/generation/run";
 import { planEpisodeBatchGeneration } from "@/lib/ai/generation/episode-batch";
-import { executeEpisodeBatchJob } from "@/lib/ai/generation/episode-batch-run";
-import { isModelConfigured, getModelById, SEGMENT_VIDEO_MODEL_ID } from "@/lib/ai/registry";
 import {
-  normalizeSeedanceAudioMode,
-  resolveQualitySettings,
+  clampVideoDuration,
+  getVideoModel,
+  resolveSceneVideoModel,
+  resolveVideoResolution,
+} from "@/lib/ai/video/catalog";
+import { runVideoJobs } from "@/lib/video-jobs";
+import { assertVideoJobsReady } from "@/lib/video-jobs/store";
+import {
   type GenerationQualityMode,
   type SeedanceAudioMode,
 } from "@/lib/ai/video/seedance-constants";
@@ -76,6 +79,8 @@ export async function generateTakesAction(input: {
   seriesId: string;
   episodeId: string;
   quality: GenerationQualityMode;
+  /** Defaults to the model saved on the shot, then the studio default. */
+  modelId?: string;
   durationSeconds?: number;
   takeCount?: number;
   shotIntentOverride?: string | null;
@@ -109,20 +114,20 @@ export async function generateTakesAction(input: {
     }
 
     const takeCount = Math.min(5, Math.max(1, Math.round(input.takeCount ?? 1)));
-    const { tier, resolution } = resolveQualitySettings(input.quality);
-    const rawDuration = input.durationSeconds ?? scene.duration_seconds ?? 6;
-    const durationSeconds = Math.min(12, Math.max(4, Math.round(rawDuration)));
+    const model = requireConfiguredVideoModel(
+      input.modelId ?? resolveSceneVideoModel(scene.video_model).id,
+    );
+    const resolution = resolveVideoResolution(model, input.quality);
+    const durationSeconds = clampVideoDuration(
+      model,
+      input.durationSeconds ?? scene.duration_seconds,
+    );
     const shotIntent =
       input.shotIntentOverride !== undefined
         ? normalizeShotIntent(input.shotIntentOverride)
         : normalizeShotIntent(scene.shot_intent);
-    const seedanceAudioMode =
-      input.audioModeOverride ??
-      normalizeSeedanceAudioMode(scene.audio_mode) ??
-      ("ambient" as SeedanceAudioMode);
-
     const estimatePerTake = estimateVideoCredits({
-      tier,
+      modelId: model.id,
       resolution,
       durationSeconds,
     });
@@ -137,57 +142,56 @@ export async function generateTakesAction(input: {
       scenePatch.shot_intent = shotIntent.slice(0, 4000);
     }
     if (input.audioModeOverride) {
-      scenePatch.audio_mode = seedanceAudioMode;
+      scenePatch.audio_mode = input.audioModeOverride;
     }
     if (Object.keys(scenePatch).length > 0) {
       await updateScene(input.sceneId, scenePatch);
     }
 
-    const params = {
-      sceneId: input.sceneId,
-      seriesId: input.seriesId,
-      episodeId: input.episodeId,
-      resolution,
-      durationSeconds,
-      seedanceTier: tier,
-      seedanceAudioMode,
-      shotIntent,
-      modelId: SEGMENT_VIDEO_MODEL_ID,
-      takeCount,
-    };
-
-    const takeIds = await createPendingTakes(params);
+    const takeIds = await queueTakes(
+      {
+        sceneId: input.sceneId,
+        seriesId: input.seriesId,
+        episodeId: input.episodeId,
+        modelId: model.id,
+        resolution,
+        durationSeconds,
+        audioMode: input.audioModeOverride,
+        shotIntent,
+        takeCount,
+      },
+      userId,
+    );
     const path = `/series/${input.seriesId}/episodes/${input.episodeId}`;
-
-    after(async () => {
-      try {
-        await executeGenerationJob(params, takeIds);
-      } catch (error) {
-        if (isInsufficientCreditsError(error)) {
-          const { markTakeFailed } = await import("@/lib/db/takes");
-          await Promise.all(
-            takeIds.map((id) =>
-              markTakeFailed(
-                id,
-                `Not enough credits (need ${error.needed}, have ${error.available}).`,
-              ),
-            ),
-          );
-        } else {
-          logGenerationError("background-job", error, {
-            takeIds,
-            sceneId: input.sceneId,
-            modelId: SEGMENT_VIDEO_MODEL_ID,
-          });
-        }
-      }
-      revalidatePath(path);
-    });
+    after(() => runVideoJobs());
 
     revalidatePath(path);
-    return { takeIds, status: "pending" as const, estimatedCredits: totalEstimate };
+    return { takeIds, status: "pending" as const, estimatedCredits: estimatePerTake * takeIds.length };
   } catch (error) {
     return formatActionError(error, "Generation failed to start.");
+  }
+}
+
+/** Remember which video model this shot uses, for single and whole-episode runs. */
+export async function setSceneVideoModelAction(input: {
+  sceneId: string;
+  seriesId: string;
+  episodeId: string;
+  modelId: string;
+}) {
+  try {
+    parseUuid(input.sceneId, "sceneId");
+    parseUuid(input.seriesId, "seriesId");
+    parseUuid(input.episodeId, "episodeId");
+    if (!getVideoModel(input.modelId)) return { error: "Unknown video model." };
+    const { verifySceneOwnership } = await import("@/lib/db/scenes");
+    await verifySceneOwnership(input.sceneId);
+    await assertVideoJobsReady();
+    await updateScene(input.sceneId, { video_model: input.modelId });
+    revalidatePath(`/series/${input.seriesId}/episodes/${input.episodeId}`);
+    return { success: true };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not save the video model." };
   }
 }
 
@@ -301,11 +305,6 @@ export async function estimateEpisodeBatchAction(input: {
     const { verifyEpisodeOwnership } = await import("@/lib/db/audio-lines");
     await verifyEpisodeOwnership(input.episodeId);
 
-    const model = getModelById(SEGMENT_VIDEO_MODEL_ID);
-    if (!model || !isModelConfigured(model)) {
-      return { error: "Seedance is not configured. Set FAL_KEY to enable video generation." };
-    }
-
     const plan = await planEpisodeBatchGeneration({
       seriesId: input.seriesId,
       episodeId: input.episodeId,
@@ -323,6 +322,7 @@ export async function estimateEpisodeBatchAction(input: {
       })),
       skipped: plan.skipped,
       totalEstimate: plan.totalEstimate,
+      totalUsd: plan.totalUsd,
       lockedCount: plan.lockedCount,
       segmentCount: plan.segmentCount,
       availableCredits: balance.available,
@@ -363,11 +363,7 @@ export async function generateEpisodeBatchAction(input: {
     const { verifyEpisodeOwnership } = await import("@/lib/db/audio-lines");
     await verifyEpisodeOwnership(input.episodeId);
 
-    const model = getModelById(SEGMENT_VIDEO_MODEL_ID);
-    if (!model || !isModelConfigured(model)) {
-      return { error: "Seedance is not configured. Set FAL_KEY to enable video generation." };
-    }
-
+    await assertVideoJobsReady();
     const plan = await planEpisodeBatchGeneration({
       seriesId: input.seriesId,
       episodeId: input.episodeId,
@@ -386,25 +382,14 @@ export async function generateEpisodeBatchAction(input: {
 
     await assertSufficientCredits(userId, plan.totalEstimate);
 
-    const jobs: Array<{
-      sceneId: string;
-      title: string;
-      params: (typeof plan.ready)[number]["params"];
-      takeId: string;
-    }> = [];
-
+    // Each shot is queued once here; the server finishes them even if the page closes.
+    const jobs: Array<{ sceneId: string; title: string; takeId: string }> = [];
     for (const segment of plan.ready) {
       try {
-        const takeIds = await createPendingTakes(segment.params);
-        const takeId = takeIds[0];
-        if (!takeId) continue;
-        jobs.push({
-          sceneId: segment.sceneId,
-          title: segment.title,
-          params: segment.params,
-          takeId,
-        });
+        const [takeId] = await queueTakes(segment.params, userId);
+        if (takeId) jobs.push({ sceneId: segment.sceneId, title: segment.title, takeId });
       } catch (error) {
+        if (isInsufficientCreditsError(error) && jobs.length === 0) throw error;
         plan.skipped.push({
           sceneId: segment.sceneId,
           title: segment.title,
@@ -427,30 +412,7 @@ export async function generateEpisodeBatchAction(input: {
       return sum + (match?.estimateCredits ?? 0);
     }, 0);
 
-    after(async () => {
-      try {
-        await executeEpisodeBatchJob({ userId, jobs });
-      } catch (error) {
-        if (isInsufficientCreditsError(error)) {
-          const { markTakeFailed } = await import("@/lib/db/takes");
-          await Promise.all(
-            jobs.map((job) =>
-              markTakeFailed(
-                job.takeId,
-                `Not enough credits (need ${error.needed}, have ${error.available}).`,
-              ),
-            ),
-          );
-        } else {
-          logGenerationError("episode-batch-job", error, {
-            episodeId: input.episodeId,
-            sceneIds: jobs.map((job) => job.sceneId),
-          });
-        }
-      }
-      revalidatePath(path);
-    });
-
+    after(() => runVideoJobs());
     revalidatePath(path);
 
     return {
@@ -458,11 +420,7 @@ export async function generateEpisodeBatchAction(input: {
       queuedCount: jobs.length,
       skipped: plan.skipped,
       estimatedCredits: queuedEstimate,
-      jobs: jobs.map((job) => ({
-        sceneId: job.sceneId,
-        title: job.title,
-        takeId: job.takeId,
-      })),
+      jobs,
     };
   } catch (error) {
     return formatActionError(error, "Episode generation failed to start.");

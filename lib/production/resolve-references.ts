@@ -237,8 +237,11 @@ function pickSheetAngleAsset(
   return angles.find((angle) => angle.assets)?.assets ?? null;
 }
 
-/** One image per bound character sheet + location for Seedance reference-to-video (max 9). */
-export async function collectBoundVideoReferenceAssets(sceneId: string): Promise<VideoReferenceImage[]> {
+/** One image per bound character sheet + location, up to the chosen model's limit. */
+export async function collectBoundVideoReferenceAssets(
+  sceneId: string,
+  maxImages = 9,
+): Promise<VideoReferenceImage[]> {
   const scene = await getScene(sceneId);
   if (!scene) return [];
 
@@ -299,7 +302,7 @@ export async function collectBoundVideoReferenceAssets(sceneId: string): Promise
     }
   }
 
-  return refs.slice(0, 9);
+  return refs.slice(0, maxImages);
 }
 
 export async function getSheetRefUrls(sheetId: string): Promise<string[]> {

@@ -37,6 +37,7 @@ Last live probe: **2026-07-09** — all column probes **applied** on Studio Supa
 | 023 | `023_captioning_burn_in.sql` | Burn-in columns on captioning_jobs | ☑ 2026-07-09 |
 | 024 | `024_screenplay_reading_pdf_status.sql` | `reading_pdf` status for PDF import phase | ☐ apply before PDF import |
 | 025 | `025_caption_burned_exports.sql` | Per-language burned-in 720p caption exports table | ☐ **apply before using multi-lang burn UI** |
+| 027 | `027_video_jobs.sql` | Video job queue and per-shot video model | ☐ **apply before deploying the HappyWan release** |
 
 ## Unapplied migrations
 

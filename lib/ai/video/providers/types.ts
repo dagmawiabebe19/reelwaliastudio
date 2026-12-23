@@ -1,0 +1,54 @@
+export type StoredReference = { label: string; bucket: string; storagePath: string };
+
+/** Everything needed to run a shot later, with no logged-in user. */
+export interface TakeJobParams {
+  sceneId: string;
+  prompt: string;
+  references: StoredReference[];
+  durationSeconds: number;
+  resolution: string;
+  aspectRatio: "9:16" | "16:9";
+  audioMode: "off" | "full" | "ambient";
+}
+
+export interface ExportJobParams {
+  episodeId: string;
+  episodeTitle: string;
+  clips: Array<{ bucket: string; storagePath: string; durationSeconds: number; hasAudio: boolean }>;
+  width: number;
+  height: number;
+}
+
+export type ProviderJobStatus =
+  | { state: "running" }
+  /** The provider doesn't recognise the job (yet, or any more). */
+  | { state: "unknown" }
+  | { state: "succeeded"; videoUrl: string }
+  | { state: "failed"; error: string };
+
+export type SubmitFailureKind =
+  /** Provider refused it, or it was never sent. Nothing is running. */
+  | "rejected"
+  /** Too many requests. Nothing is running; safe to try later. */
+  | "throttled"
+  /** We can't tell whether a job was created. Never resubmit. */
+  | "ambiguous";
+
+export class ProviderSubmitError extends Error {
+  constructor(
+    readonly kind: SubmitFailureKind,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ProviderSubmitError";
+  }
+}
+
+export interface VideoProvider {
+  submit(job: {
+    id: string;
+    model: string;
+    params: unknown;
+  }): Promise<{ providerJobId: string; endpoint: string }>;
+  check(endpoint: string, providerJobId: string): Promise<ProviderJobStatus>;
+}

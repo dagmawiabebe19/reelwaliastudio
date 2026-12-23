@@ -1,5 +1,8 @@
 "use server";
 
+import { after } from "next/server";
+import { isInFlightGenerationStatus } from "@/lib/generation/in-flight-status";
+import { runVideoJobsFromPage } from "@/lib/video-jobs";
 import { listTakesForScenes } from "@/lib/db/takes";
 import { getIngredient, listIngredientsBySeries, verifySeriesOwnership } from "@/lib/db/ingredients";
 import { getCharacterSheet, listCharacterSheetsBySeries } from "@/lib/db/character-sheets";
@@ -32,6 +35,10 @@ export async function pollEpisodeTakesAction(input: {
     }
 
     const takes = await listTakesForScenes(input.sceneIds);
+    // The scheduled job does this too; an open page just makes it faster.
+    if (takes.some((take) => isInFlightGenerationStatus(take.status))) {
+      after(() => runVideoJobsFromPage());
+    }
     const takesByScene: Record<string, PolledTakeCard[]> = {};
     for (const sceneId of input.sceneIds) {
       takesByScene[sceneId] = [];

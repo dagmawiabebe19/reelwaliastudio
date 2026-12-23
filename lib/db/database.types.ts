@@ -617,6 +617,7 @@ export type Database = {
           shot_intent: string | null;
           audio_mode: string | null;
           generation_tier: string | null;
+          video_model?: string | null;
           orientation: Database["public"]["Enums"]["orientation"] | null;
           duration_seconds: number | null;
           act_label: string | null;
@@ -636,6 +637,7 @@ export type Database = {
           shot_intent?: string | null;
           audio_mode?: string | null;
           generation_tier?: string | null;
+          video_model?: string | null;
           orientation?: Database["public"]["Enums"]["orientation"] | null;
           duration_seconds?: number | null;
           act_label?: string | null;
@@ -655,6 +657,7 @@ export type Database = {
           shot_intent?: string | null;
           audio_mode?: string | null;
           generation_tier?: string | null;
+          video_model?: string | null;
           orientation?: Database["public"]["Enums"]["orientation"] | null;
           duration_seconds?: number | null;
           act_label?: string | null;

@@ -2,8 +2,13 @@ import { isDevAuthBypassActive } from "@/lib/auth/bypass";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+/** Called by machines with no login. Each checks its own secret or signature. */
+const MACHINE_ROUTES = new Set(["/api/cron/video-jobs", "/api/webhooks/fal"]);
+
 export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (MACHINE_ROUTES.has(pathname)) return NextResponse.next({ request });
+
   const isAuthRoute =
     pathname.startsWith("/login") || pathname.startsWith("/auth");
   const isPendingRoute = pathname.startsWith("/pending");

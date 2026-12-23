@@ -1,5 +1,6 @@
 "use client";
 
+import type { VideoModelOption } from "@/lib/ai/video/catalog";
 import { StudioShell } from "@/components/series/StudioShell";
 import type { ChatMessageData } from "@/components/series/copilot/CopilotPane";
 import type { TakeCardData } from "@/components/series/generation/TakesStrip";
@@ -35,7 +36,7 @@ interface EpisodeWorkspaceProps {
   ingredients: MentionIngredient[];
   sheets: MentionSheet[];
   characterSheets: CharacterSheetCopilotData[];
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   takesByScene: Record<string, TakeCardData[]>;
   chatMessages: ChatMessageData[];
   libraryIngredients: IngredientCardData[];

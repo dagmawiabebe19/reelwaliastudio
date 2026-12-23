@@ -14,10 +14,9 @@ import { CreditCostHint } from "@/components/credits/CreditCostHint";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
 import { usePollWhilePending } from "@/hooks/usePollWhilePending";
 import type { TakeCardData } from "@/components/series/generation/TakesStrip";
-import {
-  resolveQualitySettings,
-  type GenerationQualityMode,
-} from "@/lib/ai/video/seedance-constants";
+import { resolveSceneVideoModel, type VideoModelOption } from "@/lib/ai/video/catalog";
+import type { GenerationQualityMode } from "@/lib/ai/video/seedance-constants";
+import { formatUsd } from "@/lib/credits/format";
 import type { SceneWithBindings } from "@/lib/storyboard/constants";
 import { isInFlightGenerationStatus } from "@/lib/generation/in-flight-status";
 
@@ -41,7 +40,7 @@ interface EpisodeBatchGenerationPanelProps {
   episodeId: string;
   scenes: SceneWithBindings[];
   takesByScene: Record<string, TakeCardData[]>;
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   /** When false, parent owns take status polling. Default true. */
   enableStatusPoll?: boolean;
 }
@@ -69,7 +68,7 @@ export function EpisodeBatchGenerationPanel({
   episodeId,
   scenes,
   takesByScene,
-  seedanceConfigured,
+  videoModels,
   enableStatusPoll = true,
 }: EpisodeBatchGenerationPanelProps) {
   const router = useRouter();
@@ -77,6 +76,7 @@ export function EpisodeBatchGenerationPanel({
   const [quality, setQuality] = useState<GenerationQualityMode>("final");
   const [estimate, setEstimate] = useState<{
     totalEstimate: number;
+    totalUsd: number;
     readyCount: number;
     segmentCount: number;
     availableCredits: number;
@@ -138,8 +138,17 @@ export function EpisodeBatchGenerationPanel({
   const hasPendingBatch = segmentRows.some((row) => row.status === "generating" || row.status === "queued");
   usePollWhilePending(enableStatusPoll && hasPendingBatch);
 
+  const canMakeVideo = videoModels.some((model) => model.configured);
+  // Changing a shot's model or length changes the price.
+  const priceKey = scenes
+    .map((scene) => `${scene.id}:${scene.video_model ?? ""}:${scene.duration_seconds ?? ""}`)
+    .join(",");
+  const modelLabels = [
+    ...new Set(scenes.map((scene) => resolveSceneVideoModel(scene.video_model).label)),
+  ].join(", ");
+
   useEffect(() => {
-    if (!seedanceConfigured || scenes.length === 0) {
+    if (!canMakeVideo || scenes.length === 0) {
       setEstimate(null);
       return;
     }
@@ -149,6 +158,7 @@ export function EpisodeBatchGenerationPanel({
       if (!("totalEstimate" in result)) return;
       setEstimate({
         totalEstimate: result.totalEstimate,
+        totalUsd: result.totalUsd,
         readyCount: result.ready.length,
         segmentCount: result.segmentCount,
         availableCredits: result.availableCredits,
@@ -157,7 +167,7 @@ export function EpisodeBatchGenerationPanel({
       });
       setAvailableCredits(result.availableCredits);
     });
-  }, [seriesId, episodeId, quality, seedanceConfigured, scenes.length]);
+  }, [seriesId, episodeId, quality, canMakeVideo, priceKey, scenes.length]);
 
   useEffect(() => {
     void getMyCreditBalanceAction().then((result) => {
@@ -167,7 +177,7 @@ export function EpisodeBatchGenerationPanel({
   }, []);
 
   const canGenerate =
-    seedanceConfigured &&
+    canMakeVideo &&
     Boolean(estimate && estimate.readyCount > 0) &&
     !hasPendingBatch;
 
@@ -175,7 +185,7 @@ export function EpisodeBatchGenerationPanel({
     if (!estimate || estimate.readyCount === 0) return;
 
     const confirmed = window.confirm(
-      `Generate video for ${estimate.readyCount} locked segment${estimate.readyCount === 1 ? "" : "s"}?\n\nThis episode ≈ ${estimate.totalEstimate} credits. You have ${availableCredits ?? estimate.availableCredits}.`,
+      `Generate video for ${estimate.readyCount} locked segment${estimate.readyCount === 1 ? "" : "s"}?\n\nThis costs about ${formatUsd(estimate.totalUsd)} (${estimate.totalEstimate} credits). You have ${availableCredits ?? estimate.availableCredits}.`,
     );
     if (!confirmed) return;
 
@@ -194,7 +204,7 @@ export function EpisodeBatchGenerationPanel({
         const success = result as GenerateEpisodeBatchSuccess;
         const count = success.queuedCount ?? success.jobs.length;
         setQueuedJobs(success.jobs);
-        setBatchMessage(`Generating ${count} segment${count === 1 ? "" : "s"} concurrently…`);
+        setBatchMessage(`Generating ${count} segment${count === 1 ? "" : "s"}. You can close this page; they will keep going.`);
       } else if ("error" in result) {
         if ("insufficientCredits" in result && result.insufficientCredits) {
           setInsufficientCredits(result.insufficientCredits);
@@ -211,7 +221,7 @@ export function EpisodeBatchGenerationPanel({
     });
   }
 
-  if (!seedanceConfigured || scenes.length === 0) return null;
+  if (!canMakeVideo || scenes.length === 0) return null;
 
   return (
     <section className="studio-panel-calm mb-6 space-y-4 rounded-lg border border-border/80 bg-surface-elevated/50 p-4">
@@ -246,7 +256,7 @@ export function EpisodeBatchGenerationPanel({
           cost={estimate.totalEstimate}
           available={availableCredits}
           isAdmin={userIsAdmin}
-          label={`${estimate.readyCount} of ${estimate.segmentCount} locked segments · ${resolveQualitySettings(quality).resolution}`}
+          label={`${estimate.readyCount} of ${estimate.segmentCount} locked segments · ${modelLabels} · about ${formatUsd(estimate.totalUsd)}`}
         />
       ) : null}
 

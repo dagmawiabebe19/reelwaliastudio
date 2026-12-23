@@ -2,15 +2,19 @@ import "server-only";
 
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import {
-  resolveQualitySettings,
+  clampVideoDuration,
+  estimateVideoUsd,
+  resolveSceneVideoModel,
+  resolveVideoResolution,
+} from "@/lib/ai/video/catalog";
+import {
   normalizeSeedanceAudioMode,
   type GenerationQualityMode,
 } from "@/lib/ai/video/seedance-constants";
 import { normalizeShotIntent } from "@/lib/production/prompts";
 import { assessSegmentLock } from "@/lib/production/reference-readiness";
-import { validateSeedanceVideoGeneration } from "@/lib/ai/generation/video-source";
-import { SEGMENT_VIDEO_MODEL_ID } from "@/lib/ai/registry";
-import type { GenerateTakeParams } from "@/lib/ai/generation/run";
+import { validateVideoReferences } from "@/lib/ai/generation/video-source";
+import { requireConfiguredVideoModel, type GenerateTakeParams } from "@/lib/ai/generation/run";
 import { getScene } from "@/lib/db/scenes";
 import { listTakesByScene } from "@/lib/db/takes";
 
@@ -19,6 +23,7 @@ export type EpisodeBatchSegmentStatus =
   | "skipped_not_locked"
   | "skipped_references"
   | "skipped_pending_take"
+  | "skipped_model"
   | "skipped_no_scenes";
 
 export type EpisodeBatchSegmentPlan = {
@@ -26,6 +31,7 @@ export type EpisodeBatchSegmentPlan = {
   title: string;
   status: "ready";
   estimateCredits: number;
+  estimateUsd: number;
   params: GenerateTakeParams;
 };
 
@@ -40,6 +46,7 @@ export type EpisodeBatchPlan = {
   ready: EpisodeBatchSegmentPlan[];
   skipped: EpisodeBatchSkippedSegment[];
   totalEstimate: number;
+  totalUsd: number;
   lockedCount: number;
   segmentCount: number;
 };
@@ -73,6 +80,7 @@ export async function planEpisodeBatchGeneration(input: {
       ready,
       skipped,
       totalEstimate: 0,
+      totalUsd: 0,
       lockedCount: 0,
       segmentCount: 0,
     };
@@ -98,16 +106,16 @@ export async function planEpisodeBatchGeneration(input: {
       continue;
     }
 
-    const seedanceCheck = await validateSeedanceVideoGeneration(scene.id, {
+    const referenceCheck = await validateVideoReferences(scene.id, {
       seriesId: input.seriesId,
       episodeId: input.episodeId,
     });
-    if (!seedanceCheck.ok) {
+    if (!referenceCheck.ok) {
       skipped.push({
         sceneId: scene.id,
         title: scene.title,
         status: "skipped_references",
-        reason: seedanceCheck.error,
+        reason: referenceCheck.error,
       });
       continue;
     }
@@ -123,34 +131,40 @@ export async function planEpisodeBatchGeneration(input: {
       continue;
     }
 
-    const quality = sceneQualityMode(scene, input.quality);
-    const { tier, resolution } = resolveQualitySettings(quality);
-    const rawDuration = scene.duration_seconds ?? 6;
-    const durationSeconds = Math.min(12, Math.max(4, Math.round(rawDuration)));
+    const model = resolveSceneVideoModel(scene.video_model);
+    try {
+      requireConfiguredVideoModel(model.id);
+    } catch (error) {
+      skipped.push({
+        sceneId: scene.id,
+        title: scene.title,
+        status: "skipped_model",
+        reason: error instanceof Error ? error.message : "Video model is not set up.",
+      });
+      continue;
+    }
+    const resolution = resolveVideoResolution(model, sceneQualityMode(scene, input.quality));
+    const durationSeconds = clampVideoDuration(model, scene.duration_seconds);
     const shotIntent = normalizeShotIntent(scene.shot_intent);
-    const seedanceAudioMode =
+    const audioMode =
       normalizeSeedanceAudioMode(scene.audio_mode) ?? ("ambient" as const);
 
-    const estimateCredits = estimateVideoCredits({
-      tier,
-      resolution,
-      durationSeconds,
-    });
+    const priced = { modelId: model.id, resolution, durationSeconds };
 
     ready.push({
       sceneId: scene.id,
       title: scene.title,
       status: "ready",
-      estimateCredits,
+      estimateCredits: estimateVideoCredits(priced),
+      estimateUsd: estimateVideoUsd(priced),
       params: {
         sceneId: scene.id,
         seriesId: input.seriesId,
         episodeId: input.episodeId,
-        modelId: SEGMENT_VIDEO_MODEL_ID,
+        modelId: model.id,
         resolution,
         durationSeconds,
-        seedanceTier: tier,
-        seedanceAudioMode,
+        audioMode,
         shotIntent,
         takeCount: 1,
       },
@@ -163,6 +177,7 @@ export async function planEpisodeBatchGeneration(input: {
     ready,
     skipped,
     totalEstimate,
+    totalUsd: ready.reduce((sum, segment) => sum + segment.estimateUsd, 0),
     lockedCount: ready.length,
     segmentCount: filtered.length,
   };

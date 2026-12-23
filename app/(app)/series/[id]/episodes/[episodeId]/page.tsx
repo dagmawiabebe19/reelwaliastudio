@@ -54,7 +54,7 @@ export default async function EpisodeStoryboardPage({ params }: EpisodeStoryboar
       ingredients={loaded.mentionIngredients}
       sheets={loaded.sheets}
       characterSheets={loaded.characterSheets}
-      seedanceConfigured={loaded.seedanceConfigured}
+      videoModels={loaded.videoModels}
       takesByScene={loaded.takesEnriched}
       chatMessages={loaded.chatMessages.map((m) => ({
         id: m.id,

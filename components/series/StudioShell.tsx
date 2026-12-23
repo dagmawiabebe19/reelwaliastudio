@@ -1,5 +1,6 @@
 "use client";
 
+import type { VideoModelOption } from "@/lib/ai/video/catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Clapperboard, MonitorPlay } from "lucide-react";
 import { CopilotContextRegistrar } from "@/components/copilot/CopilotContextRegistrar";
@@ -51,7 +52,7 @@ interface StudioShellProps {
     status: string;
     episode_ids: string[];
   }>;
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   takesByScene: Record<string, TakeCardData[]>;
   chatMessages: ChatMessageData[];
   showIngredients: boolean;
@@ -91,7 +92,7 @@ export function StudioShell({
   ingredients,
   sheets,
   characterSheets,
-  seedanceConfigured,
+  videoModels,
   takesByScene: takesBySceneProp,
   chatMessages,
   showIngredients,
@@ -365,7 +366,7 @@ export function StudioShell({
               episodeId={episodeId}
               scenes={scenes}
               takesByScene={takesByScene}
-              seedanceConfigured={seedanceConfigured}
+              videoModels={videoModels}
               enableStatusPoll={false}
             />
 
@@ -388,7 +389,8 @@ export function StudioShell({
                   sceneId={selectedScene.id}
                   seriesId={seriesId}
                   episodeId={episodeId}
-                  seedanceConfigured={seedanceConfigured}
+                  videoModels={videoModels}
+                  videoModelId={selectedScene.video_model}
                   scenePrompt={selectedScene.prompt}
                   shotIntent={selectedScene.shot_intent}
                   audioMode={selectedScene.audio_mode}

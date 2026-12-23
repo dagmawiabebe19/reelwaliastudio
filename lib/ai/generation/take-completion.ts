@@ -6,31 +6,8 @@ import type { ServiceDbClient } from "@/lib/db/service-client";
 import { getTake, markTakeReady } from "@/lib/db/takes";
 import { seedanceGenerateAudio, type SeedanceAudioMode } from "@/lib/ai/video/seedance-constants";
 import { persistRemoteAsset } from "@/lib/storage/persist-generated";
-import { SEGMENT_VIDEO_MODEL_ID } from "@/lib/ai/registry";
-
-function probeMp4DurationSeconds(buffer: Buffer): number | null {
-  const marker = Buffer.from("mvhd");
-  const idx = buffer.indexOf(marker);
-  if (idx < 4) return null;
-
-  const start = idx - 4;
-  if (start + 40 > buffer.length) return null;
-
-  const version = buffer.readUInt8(start + 8);
-  if (version === 0) {
-    const timescale = buffer.readUInt32BE(start + 20);
-    const duration = buffer.readUInt32BE(start + 24);
-    if (timescale > 0) return duration / timescale;
-  } else if (version === 1 && start + 44 <= buffer.length) {
-    const timescale = buffer.readUInt32BE(start + 28);
-    const durationHi = buffer.readUInt32BE(start + 32);
-    const durationLo = buffer.readUInt32BE(start + 36);
-    const duration = durationHi * 2 ** 32 + durationLo;
-    if (timescale > 0) return duration / timescale;
-  }
-
-  return null;
-}
+import { LEGACY_VIDEO_MODEL_ID } from "@/lib/ai/video/catalog";
+import { probeMp4 } from "@/lib/media/mp4-probe";
 
 export async function finalizeTakeFromRemoteVideo(input: {
   takeId: string;
@@ -64,7 +41,7 @@ export async function finalizeTakeFromRemoteVideo(input: {
   }
 
   const videoBuffer = Buffer.from(await videoResponse.arrayBuffer());
-  const probedDuration = probeMp4DurationSeconds(videoBuffer);
+  const probedDuration = probeMp4(videoBuffer).durationSeconds;
   const videoDurationSeconds =
     probedDuration ??
     Number(input.fallbackDurationSeconds ?? take.duration_seconds ?? scene.duration_seconds ?? 6);
@@ -72,7 +49,7 @@ export async function finalizeTakeFromRemoteVideo(input: {
   const stored = await persistRemoteAsset({
     sceneId: input.sceneId,
     remoteUrl: input.videoUrl,
-    model: input.modelId ?? SEGMENT_VIDEO_MODEL_ID,
+    model: input.modelId ?? LEGACY_VIDEO_MODEL_ID,
     prompt: input.prompt ?? scene.prompt ?? scene.title,
     ownerId: input.ops?.ownerId,
   });
@@ -84,7 +61,7 @@ export async function finalizeTakeFromRemoteVideo(input: {
       mediaType: stored.mediaType,
       durationMs: videoDurationSeconds * 1000,
       source: "generated",
-      model: input.modelId ?? SEGMENT_VIDEO_MODEL_ID,
+      model: input.modelId ?? LEGACY_VIDEO_MODEL_ID,
       prompt: input.prompt ?? scene.prompt ?? scene.title,
     },
     input.ops ? { db: input.ops.db, ownerId: input.ops.ownerId } : undefined,

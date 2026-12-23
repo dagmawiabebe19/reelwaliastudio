@@ -31,6 +31,8 @@ import {
   type TakeWithAsset,
 } from "@/lib/db/takes";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { checkVideoJob } from "@/lib/video-jobs";
+import { findVideoJob, takeIdsWithVideoJobs } from "@/lib/video-jobs/store";
 
 export const STUCK_TAKE_THRESHOLD_MINUTES = 15;
 
@@ -385,6 +387,16 @@ export async function reconcileStuckTake(
     return { takeId, result: "skipped", reason: `status_${take.status}` };
   }
 
+  // Takes in the job queue are finished there. The recovery below only knows Seedance 2.0
+  // takes made before the queue existed, and would wrongly fail and refund the others.
+  const job = await findVideoJob("take_id", take.id);
+  if (job) {
+    await checkVideoJob(job);
+    const latest = await getTake(take.id, db);
+    if (latest?.status === "ready") return { takeId, result: "already_ready" };
+    return { takeId, result: "skipped", reason: `job_${latest?.status ?? "missing"}` };
+  }
+
   const discovered = await discoverRequestIdForTake(
     take,
     options?.manualRequestIds,
@@ -516,6 +528,9 @@ export async function reconcileStuckTakes(input?: {
         return ageMs >= minAge * 60_000;
       });
     }
+
+    const queued = await takeIdsWithVideoJobs(takes.map((take) => take.id));
+    takes = takes.filter((take) => !queued.has(take.id));
 
     const timestampMatches = await buildTimestampRequestMatches(takes);
 

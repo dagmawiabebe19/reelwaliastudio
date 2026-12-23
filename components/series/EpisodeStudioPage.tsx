@@ -1,5 +1,6 @@
 "use client";
 
+import type { VideoModelOption } from "@/lib/ai/video/catalog";
 import { useState } from "react";
 import { AudioLinesPanel, type AudioLineCardData } from "@/components/series/audio/AudioLinesPanel";
 import { EpisodeStudioChrome } from "@/components/series/EpisodeStudioChrome";
@@ -38,7 +39,7 @@ interface EpisodeStudioPageProps {
   ingredients: MentionIngredient[];
   sheets: MentionSheet[];
   characterSheets: CharacterSheetCopilotData[];
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   takesByScene: Record<string, TakeCardData[]>;
   chatMessages: ChatMessageData[];
   audioLines: AudioLineCardData[];

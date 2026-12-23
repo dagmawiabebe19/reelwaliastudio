@@ -3,30 +3,10 @@ import "server-only";
 import { collectBoundVideoReferenceAssets } from "@/lib/production/resolve-references";
 import { validateSceneReferencesForVideoGeneration } from "@/lib/production/reference-readiness";
 import type { VideoReferenceImage } from "@/lib/ai/video/types";
-import { getStorageClient } from "@/lib/storage/client";
 
-export async function downloadVideoSourceImage(
-  source: { bucket: string; storagePath: string },
-): Promise<{ buffer: Buffer; contentType: string }> {
-  const supabase = await getStorageClient();
-  const { data, error } = await supabase.storage
-    .from(source.bucket)
-    .download(source.storagePath);
-
-  if (error || !data) {
-    throw new Error(
-      `Failed to download reference image from storage: ${error?.message ?? "unknown error"}.`,
-    );
-  }
-
-  const buffer = Buffer.from(await data.arrayBuffer());
-  const contentType = data.type || "image/png";
-  return { buffer, contentType };
-}
-
-export async function validateSeedanceVideoGeneration(
+export async function validateVideoReferences(
   sceneId: string,
-  options?: { seriesId?: string; episodeId?: string },
+  options?: { seriesId?: string; episodeId?: string; maxImages?: number },
 ): Promise<
   | { ok: true; references: VideoReferenceImage[] }
   | { ok: false; error: string }
@@ -39,7 +19,7 @@ export async function validateSeedanceVideoGeneration(
     return readiness;
   }
 
-  const references = await collectBoundVideoReferenceAssets(sceneId);
+  const references = await collectBoundVideoReferenceAssets(sceneId, options?.maxImages);
   if (!references.length) {
     return {
       ok: false,

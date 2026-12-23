@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { queueEpisodeFilmExport } from "@/lib/export/episode-film";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import { getAsset } from "@/lib/db/assets";
@@ -6,8 +6,10 @@ import { getSignedUrl } from "@/lib/storage/signed-url";
 import { getActiveUserId } from "@/lib/auth/getUser";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { parseUuid } from "@/lib/validation/uuid";
+import { runVideoJobsFromPage } from "@/lib/video-jobs";
 
 export const runtime = "nodejs";
+export const maxDuration = 300;
 
 interface RouteParams {
   params: Promise<{ episodeId: string }>;
@@ -46,6 +48,8 @@ export async function GET(_request: Request, { params }: RouteParams) {
     if (!latest) {
       return NextResponse.json({ status: "none" });
     }
+
+    if (latest.status === "pending") after(() => runVideoJobsFromPage());
 
     let downloadUrl: string | null = null;
     if (latest.status === "ready" && latest.asset_id) {

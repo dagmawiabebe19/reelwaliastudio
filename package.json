@@ -19,6 +19,7 @@
     "test:copilot-meter": "node scripts/test-copilot-metering.mjs",
     "test:onboarding": "node scripts/test-onboarding-status.mjs",
     "test:screenplay-parse": "tsx scripts/test-screenplay-parse.ts",
+    "test:video-jobs": "tsx --conditions=react-server --test scripts/test-video-jobs.ts",
     "reconcile:takes": "node scripts/reconcile-stuck-takes.mjs",
     "reconcile:reservations": "node scripts/reconcile-stuck-reservations.mjs",
     "test:reservation-sweep": "node scripts/test-reservation-sweep.mjs",

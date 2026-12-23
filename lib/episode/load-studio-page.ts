@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isSeedanceConfigured } from "@/lib/ai/registry";
+import { getVideoModelOptions } from "@/lib/ai/registry";
 import { listAudioLinesByEpisode } from "@/lib/db/audio-lines";
 import { getOrCreateChatSession, listChatMessages } from "@/lib/db/chat";
 import { listCharacterSheetsBySeries } from "@/lib/db/character-sheets";
@@ -207,7 +207,7 @@ export async function loadEpisodeStudioPageData(input: {
     mentionIngredients,
     sheets,
     characterSheets,
-    seedanceConfigured: isSeedanceConfigured(),
+    videoModels: getVideoModelOptions(),
     takesEnriched,
     chatMessages,
     audioLines,

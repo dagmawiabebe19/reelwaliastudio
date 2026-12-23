@@ -31,6 +31,9 @@ export default async function AdminUsagePage() {
             Accounts ({accounts.length})
           </h2>
           <div className="flex items-center gap-4 text-sm">
+            <Link href="/admin/video" className="text-accent hover:underline">
+              Video models
+            </Link>
             <Link href="/admin/approvals" className="text-accent hover:underline">
               Pending approvals
             </Link>

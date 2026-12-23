@@ -166,6 +166,7 @@ export async function updateScene(
       | "shot_intent"
       | "audio_mode"
       | "generation_tier"
+      | "video_model"
       | "orientation"
       | "duration_seconds"
       | "act_label"

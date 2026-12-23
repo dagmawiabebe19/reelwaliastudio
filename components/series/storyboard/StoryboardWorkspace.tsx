@@ -1,5 +1,6 @@
 "use client";
 
+import type { VideoModelOption } from "@/lib/ai/video/catalog";
 import { useState } from "react";
 import { Clapperboard } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -22,7 +23,7 @@ interface StoryboardWorkspaceProps {
   scenes: SceneWithBindings[];
   ingredients: MentionIngredient[];
   sheets: MentionSheet[];
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   takesByScene: Record<string, TakeCardData[]>;
 }
 
@@ -34,7 +35,7 @@ export function StoryboardWorkspace({
   scenes,
   ingredients,
   sheets,
-  seedanceConfigured,
+  videoModels,
   takesByScene,
 }: StoryboardWorkspaceProps) {
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(scenes[0]?.id ?? null);
@@ -62,7 +63,7 @@ export function StoryboardWorkspace({
             defaultOrientation={defaultOrientation}
             ingredients={ingredients}
             sheets={sheets}
-            seedanceConfigured={seedanceConfigured}
+            videoModels={videoModels}
             takes={takesByScene[selectedScene.id] ?? []}
           />
         ) : (
@@ -85,7 +86,7 @@ function SceneDetailPanel({
   defaultOrientation,
   ingredients,
   sheets,
-  seedanceConfigured,
+  videoModels,
   takes,
 }: {
   scene: SceneWithBindings;
@@ -94,7 +95,7 @@ function SceneDetailPanel({
   defaultOrientation: Orientation;
   ingredients: MentionIngredient[];
   sheets: MentionSheet[];
-  seedanceConfigured: boolean;
+  videoModels: VideoModelOption[];
   takes: TakeCardData[];
 }) {
   const boundIds = scene.scene_ingredients.map((b) => b.ingredient_id);
@@ -128,7 +129,8 @@ function SceneDetailPanel({
         sceneId={scene.id}
         seriesId={seriesId}
         episodeId={episodeId}
-        seedanceConfigured={seedanceConfigured}
+        videoModels={videoModels}
+        videoModelId={scene.video_model}
         scenePrompt={scene.prompt}
         shotIntent={scene.shot_intent}
         audioMode={scene.audio_mode}

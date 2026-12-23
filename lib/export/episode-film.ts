@@ -1,106 +1,94 @@
 import "server-only";
 
-import { randomUUID } from "crypto";
 import { after } from "next/server";
-import { isDevAuthBypassActive } from "@/lib/auth/bypass";
+import type { ExportJobParams } from "@/lib/ai/video/providers/types";
+import { MERGE_ENDPOINT } from "@/lib/ai/video/providers/fal";
 import { getActiveUserId } from "@/lib/auth/getUser";
-import { createAsset, buildGeneratedAssetPath } from "@/lib/db/assets";
+import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { createEpisodeExport, updateEpisodeExport } from "@/lib/db/episode-exports";
-import { listStarredTakesByEpisode } from "@/lib/db/takes";
 import { getEpisode } from "@/lib/db/episodes";
 import { getSeries } from "@/lib/db/series";
-import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
-import { getStorageClient } from "@/lib/storage/client";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { listStarredTakesByEpisode, type TakeWithAsset } from "@/lib/db/takes";
+import { runVideoJobs } from "@/lib/video-jobs";
+import { assertVideoJobsReady, insertVideoJob } from "@/lib/video-jobs/store";
 
-async function downloadAssetBuffer(bucket: string, path: string): Promise<Buffer> {
-  const supabase = await getStorageClient();
-  const { data, error } = await supabase.storage.from(bucket).download(path);
-  if (error || !data) throw new Error(`Failed to download ${path}`);
-  return Buffer.from(await data.arrayBuffer());
+/** fal bills $0.00017 per compute second; a short episode is well under a cent. */
+const MERGE_ESTIMATE_USD = 0.01;
+
+/** Starred takes in story order, ready to merge. */
+export function buildExportParams(input: {
+  episodeId: string;
+  episodeTitle: string;
+  orientation: string;
+  takes: TakeWithAsset[];
+}): ExportJobParams {
+  const clips = input.takes
+    .filter((take) => take.media_type === "video" && take.assets)
+    .map((take) => ({
+      bucket: take.assets!.bucket,
+      storagePath: take.assets!.storage_path,
+      durationSeconds: Number(take.duration_seconds ?? 0),
+      hasAudio: Boolean(take.has_audio),
+    }));
+  if (!clips.length) throw new Error("Star at least one finished video take first.");
+  if (clips.some((clip) => !(clip.durationSeconds > 0))) {
+    throw new Error("A starred take has no saved length, so the film can't be checked. Regenerate it.");
+  }
+  const portrait = input.orientation === "portrait";
+  return {
+    episodeId: input.episodeId,
+    episodeTitle: input.episodeTitle,
+    clips,
+    width: portrait ? 720 : 1280,
+    height: portrait ? 1280 : 720,
+  };
 }
 
 export async function queueEpisodeFilmExport(episodeId: string, seriesId: string): Promise<string> {
   await verifyEpisodeOwnership(episodeId);
-  const exportJob = await createEpisodeExport(episodeId);
-
-  after(async () => {
-    try {
-      await updateEpisodeExport(exportJob.id, { status: "processing" });
-      const assetId = await concatEpisodeStarredTakes(episodeId, seriesId);
-      await updateEpisodeExport(exportJob.id, { status: "ready", asset_id: assetId });
-    } catch (error) {
-      await updateEpisodeExport(exportJob.id, {
-        status: "failed",
-        error_message: error instanceof Error ? error.message : "Export failed.",
-      });
-    }
-  });
-
-  return exportJob.id;
-}
-
-async function concatEpisodeStarredTakes(episodeId: string, seriesId: string): Promise<string> {
-  const takes = await listStarredTakesByEpisode(episodeId);
-  if (!takes.length) throw new Error("No starred takes to concatenate.");
-
-  const episode = await getEpisode(episodeId);
-  const series = await getSeries(seriesId);
+  const [userId, episode, series, takes] = await Promise.all([
+    getActiveUserId(),
+    getEpisode(episodeId),
+    getSeries(seriesId),
+    listStarredTakesByEpisode(episodeId),
+  ]);
   if (!episode || !series) throw new Error("Episode or series not found.");
-
-  const videoTakes = takes.filter((t) => t.media_type === "video" && t.assets);
-  if (!videoTakes.length) {
-    throw new Error("Episode film export requires at least one starred video take.");
-  }
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  // Server-side invoke uses service_role after ownership was verified at queue time.
-  if (supabaseUrl && serviceKey && !isDevAuthBypassActive()) {
-    const admin = createAdminClient();
-    const { data, error } = await admin.functions.invoke("concat-episode", {
-      body: {
-        episode_id: episodeId,
-        series_id: seriesId,
-        take_paths: videoTakes.map((t) => ({
-          bucket: t.assets!.bucket,
-          path: t.assets!.storage_path,
-        })),
-        orientation: series.default_orientation,
-      },
-    });
-
-    if (!error && data?.asset_id) {
-      return String(data.asset_id);
-    }
-  }
-
-  const ownerId = await getActiveUserId();
-  const buffers: Buffer[] = [];
-  for (const take of videoTakes) {
-    if (!take.assets) continue;
-    buffers.push(await downloadAssetBuffer(take.assets.bucket, take.assets.storage_path));
-  }
-
-  const combined = Buffer.concat(buffers);
-  const storagePath = buildGeneratedAssetPath(ownerId, episodeId, "mp4", randomUUID());
-  const supabase = await getStorageClient();
-  const { error: uploadError } = await supabase.storage
-    .from("assets")
-    .upload(storagePath, combined, { contentType: "video/mp4", upsert: false });
-
-  if (uploadError) throw new Error(uploadError.message);
-
-  const asset = await createAsset({
-    bucket: "assets",
-    storagePath,
-    mediaType: "video",
-    source: "generated",
-    model: "episode-concat",
-    prompt: `Concatenated film for episode ${episode.title}`,
-    durationMs: null,
+  const params = buildExportParams({
+    episodeId,
+    episodeTitle: episode.title,
+    orientation: series.default_orientation,
+    takes,
   });
 
-  return asset.id;
+  // One shot needs no merging: the film is that take.
+  if (params.clips.length === 1) {
+    const only = takes.find((take) => take.media_type === "video" && take.assets)!;
+    const ready = await createEpisodeExport(episodeId);
+    await updateEpisodeExport(ready.id, { status: "ready", asset_id: only.assets!.id });
+    return ready.id;
+  }
+
+  if (!process.env.FAL_KEY?.trim()) throw new Error("Film export needs FAL_KEY.");
+  await assertVideoJobsReady();
+  const film = await createEpisodeExport(episodeId);
+  try {
+    await insertVideoJob({
+      kind: "export",
+      export_id: film.id,
+      user_id: userId,
+      provider: "fal-merge",
+      model: MERGE_ENDPOINT,
+      params,
+      state: "queued",
+      estimate_usd: MERGE_ESTIMATE_USD,
+    });
+  } catch (error) {
+    await updateEpisodeExport(film.id, {
+      status: "failed",
+      error_message: error instanceof Error ? error.message : "Export failed.",
+    });
+    throw error;
+  }
+  after(() => runVideoJobs());
+  return film.id;
 }
