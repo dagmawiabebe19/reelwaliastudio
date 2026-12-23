@@ -31,6 +31,12 @@ export type AnthropicModelPricing = {
  * Cache multipliers follow Anthropic prompt caching docs.
  */
 export const ANTHROPIC_MODEL_PRICING: Record<string, AnthropicModelPricing> = {
+  "claude-opus-5-6": {
+    inputUsdPerMtok: 4,
+    outputUsdPerMtok: 20,
+    cacheWriteMultiplier: 1.25,
+    cacheReadMultiplier: 0.1,
+  },
   "claude-opus-4-8": {
     inputUsdPerMtok: 5,
     outputUsdPerMtok: 25,

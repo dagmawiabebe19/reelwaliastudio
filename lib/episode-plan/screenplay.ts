@@ -30,7 +30,7 @@ export function joinPages(name: string, pages: string[]): Script {
 
 /** Shown wherever the paid writing starts. A script is read twice: by the writer and the story editor. */
 export function writingPrice(scriptChars: number): string {
-  // Opus input is $5 per million tokens; the second read comes from the cache at a tenth of that.
+  // Opus input is $4 per million tokens, estimated at $5 because its token counts run higher; the second read comes from the cache at a tenth of that.
   const reading = (scriptChars / 3 / 1_000_000) * 5 * 1.35;
   const cost =
     scriptChars > 0

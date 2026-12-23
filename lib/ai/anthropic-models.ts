@@ -1,6 +1,9 @@
 /** Default when no model is selected and ANTHROPIC_MODEL env is unset. */
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-4-8";
 
+/** Writes and edits every story. It always thinks first, and thinking counts as output. */
+export const STORY_MODEL = "claude-opus-5-6";
+
 /** Single source for co-pilot dropdown labels and Anthropic API model strings. */
 export const ANTHROPIC_MODELS = [
   { label: "Claude Opus 4.8", id: "claude-opus-4-8" },

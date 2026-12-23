@@ -1,7 +1,7 @@
 import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { DEFAULT_ANTHROPIC_MODEL } from "@/lib/ai/anthropic-models";
+import { STORY_MODEL } from "@/lib/ai/anthropic-models";
 import { withCredits } from "@/lib/credits/meter";
 import {
   copilotTurnCreditsFromUsage,
@@ -24,7 +24,10 @@ import { loadScript } from "@/lib/episode-plan/saved-script";
 import { toBible } from "@/lib/episode-plan/series";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 
-const MAX_OUTPUT_TOKENS = 14_000;
+/** Thinking and the script share this. */
+const MAX_OUTPUT_TOKENS = 20_000;
+/** Just under the page's 300 second limit, so a slow answer ends with a message, not a dead page. */
+const TIMEOUT_MS = 280_000;
 
 const SYSTEM = `You are the whole creative team of a hit vertical microdrama studio: writer, director, cinematographer, production designer, costume designer, sound designer, colorist and composer. Turn the user's idea or script into an episode one person can make with an AI video model that films 5 to 20 second clips with speech and sound.
 
@@ -149,7 +152,7 @@ async function askWriter(input: {
 
   // Reserve for the longest possible answer; only what is used is charged.
   const reserve = usdToCredits(
-    copilotTurnUsdFromUsage(DEFAULT_ANTHROPIC_MODEL, {
+    copilotTurnUsdFromUsage(STORY_MODEL, {
       input_tokens: Math.ceil((input.system.length + input.context.length) / 3),
       cache_creation_input_tokens: Math.ceil(input.script.length / 3),
       output_tokens: MAX_OUTPUT_TOKENS,
@@ -162,10 +165,15 @@ async function askWriter(input: {
     reserve,
     `${input.job}:${crypto.randomUUID()}`,
     async () => {
-      const response = await new Anthropic({ apiKey }).messages.create({
-        model: DEFAULT_ANTHROPIC_MODEL,
+      const response = await new Anthropic({
+        apiKey,
+        // A second try could be paid for twice, and would not fit in the time left.
+        maxRetries: 0,
+        timeout: TIMEOUT_MS,
+      }).messages.create({
+        model: STORY_MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
-        output_config: { format: { type: "json_schema", schema: PLAN_SCHEMA } },
+        output_config: { effort: "medium", format: { type: "json_schema", schema: PLAN_SCHEMA } },
         system: [
           ...(input.script
             ? [
@@ -180,17 +188,17 @@ async function askWriter(input: {
         ],
         messages: [{ role: "user", content: input.context }],
       });
-      usd = copilotTurnUsdFromUsage(DEFAULT_ANTHROPIC_MODEL, response.usage);
+      usd = copilotTurnUsdFromUsage(STORY_MODEL, response.usage);
       if (response.stop_reason !== "end_turn") {
         console.warn(`[${input.job}] stopped early: ${response.stop_reason}`);
       }
       refused = response.stop_reason === "refusal";
       const result = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
       return {
-        result: response.stop_reason === "max_tokens" ? "" : result,
+        result: response.stop_reason === "end_turn" ? result : "",
         actualCredits: Math.max(
           1,
-          copilotTurnCreditsFromUsage(DEFAULT_ANTHROPIC_MODEL, response.usage),
+          copilotTurnCreditsFromUsage(STORY_MODEL, response.usage),
         ),
       };
     },
@@ -232,7 +240,7 @@ export async function writeEpisodePlan(input: {
       .filter(Boolean)
       .join("\n\n"),
   });
-  if (!answer) throw new Error("The answer was too long to finish. Try again, or use a shorter part of the story.");
+  if (!answer) throw new Error("The writer did not finish the script. Try again, or use a shorter part of the story.");
   return { plan: normalizePlan(parsePlanJson(answer), known), usd };
 }
 
