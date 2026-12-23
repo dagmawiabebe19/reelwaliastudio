@@ -45,6 +45,8 @@ import { mixFilm } from "@/lib/film/mix";
 import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
+import { pickOutfits } from "@/lib/production/pick-outfit";
+import { encodeWav, readVoiceWav, trimVoice, voicesForShot, VOICE_SAMPLE_RATE } from "@/lib/production/voices";
 import { mentionsName } from "@/lib/production/name-match";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
@@ -318,6 +320,45 @@ test("HappyWan request always sets size, shape and length", () => {
   assert.equal(body.parameters.duration, 20);
   assert.match(body.input.prompt, /^Image 1 is Marta; Image 2 is Kitchen\. /);
   assert.deepEqual(body.input.media.map((item) => item.url), ["https://x/1", "https://x/2"]);
+});
+
+test("each person wears only the outfit the shot names", () => {
+  const sheet = (id: string, person: string, name: string, created_at: string) => ({
+    id, name, created_at, character_id: person, character: { name: person }, costume: { name },
+  });
+  const all = [
+    sheet("a1", "Adrian", "Adrian — Hotel Civvies", "1"),
+    sheet("a2", "Adrian", "Adrian — Captain Uniform", "2"),
+    sheet("m1", "Mia", "Mia — Red Dress Hero v2", "3"),
+    sheet("m2", "Mia", "Mia — FA Uniform", "1"),
+  ];
+  const pick = (prompt: string) => pickOutfits(prompt, all).map((item) => item.id);
+  assert.deepEqual(pick("Mia walks in. Sheets: @Mia — FA Uniform, @Adrian — Captain."), ["a2", "m2"]);
+  assert.deepEqual(pick("Hotel room at night. Mia in a red dress, Adrian beside her."), ["a1", "m1"]);
+  assert.deepEqual(pick("Mia and Adrian talk."), ["a2", "m1"]);
+});
+
+test("voice samples go only to people who speak, and only their sound is copied", () => {
+  const assets = { bucket: "audio", storage_path: "v.wav", media_type: "audio" };
+  const cast = [
+    { id: "1", kind: "character", name: "Amani", character_id: null, assets: null },
+    { id: "2", kind: "voice", name: "Amani voice", character_id: "1", assets },
+    { id: "3", kind: "voice", name: "Old note", character_id: "1", assets: null },
+  ];
+  assert.deepEqual(voicesForShot("Amani waits.", cast), []);
+  assert.deepEqual(voicesForShot('Zuri says "Go."', cast), []);
+  const voices = voicesForShot('Amani says "Who are you?"', cast);
+  assert.deepEqual(voices, [{ name: "Amani", bucket: "audio", storagePath: "v.wav" }]);
+  const body = buildHappyWanRequest({ ...params, voices }, ["https://x/1"], ["https://x/v"]);
+  assert.deepEqual(body.input.media.map((item) => item.type), ["reference_image", "reference_audio"]);
+  assert.match(body.input.prompt, /Use Audio 1 only for Amani's voice/);
+
+  const rate = VOICE_SAMPLE_RATE;
+  const sound = new Float32Array(rate * 15).map((_, i) => (i < rate ? 0 : Math.sin(i / 20) * 0.5));
+  assert.equal(readVoiceWav(new Uint8Array(encodeWav(trimVoice(sound, rate), rate))), 10);
+  assert.throws(() => trimVoice(new Float32Array(rate * 5), rate), /silent/);
+  assert.throws(() => trimVoice(sound.slice(0, rate * 3), rate), /at least 3 seconds/);
+  assert.equal(readVoiceWav(new Uint8Array(100)), null);
 });
 
 test("HappyWan answers map to the right action", async () => {

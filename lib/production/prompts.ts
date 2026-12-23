@@ -46,10 +46,13 @@ export function sheetAnglePrompt(
     back: "back view facing away from camera",
   };
 
+  const match = costumeNote.startsWith("Wearing exactly:")
+    ? "Match the reference image exactly for the face and hair. No props, no text."
+    : "Match the reference images exactly for face and costume. No props, no text.";
   const base =
     `Character turnaround sheet — ${angleInstruction[angle]} of ${characterName} (fictional person, not resembling any real individual). ${costumeNote} ` +
     "Clean neutral seamless studio background, even lighting, consistent wardrobe and face identity across all angles. " +
-    "Match the reference images exactly for face and costume. No props, no text.";
+    match;
 
   const style = options?.referenceStyle?.trim();
   if (!style) return base;

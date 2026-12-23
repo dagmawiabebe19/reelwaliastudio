@@ -3,9 +3,75 @@
 import { revalidatePath } from "next/cache";
 import { runVoiceGeneration } from "@/lib/ai/voice";
 import { retryVoiceGeneration } from "@/lib/ai/generation/voice-retry";
+import { getActiveUserId } from "@/lib/auth/getUser";
+import { createAsset } from "@/lib/db/assets";
 import { getDbClient } from "@/lib/db/client";
-import { createIngredient, getIngredient, updateIngredient, verifySeriesOwnership } from "@/lib/db/ingredients";
+import { createIngredient, deleteIngredient, getIngredient, listIngredientsBySeries, updateIngredient, verifySeriesOwnership } from "@/lib/db/ingredients";
 import { bindIngredientToScene } from "@/lib/db/scene-ingredients";
+import { MIN_VOICE_SECONDS, readVoiceWav } from "@/lib/production/voices";
+
+/** Save the voice a character uses in every clip. Free. */
+export async function saveVoiceSampleAction(seriesId: string, form: FormData): Promise<{ error?: string }> {
+  try {
+    await verifySeriesOwnership(seriesId);
+    if (form.get("rights") !== "yes") return { error: "Confirm that you may use this voice." };
+    const character = await getIngredient(String(form.get("characterId") ?? ""));
+    if (!character || character.series_id !== seriesId || character.kind !== "character") {
+      return { error: "Character not found." };
+    }
+    const file = form.get("voice");
+    const bytes = file instanceof Blob ? new Uint8Array(await file.arrayBuffer()) : null;
+    const seconds = bytes && readVoiceWav(bytes);
+    if (!bytes || !seconds || seconds < MIN_VOICE_SECONDS) return { error: "This recording can't be used. Try another one." };
+
+    const storagePath = `${await getActiveUserId()}/${seriesId}/voice-${crypto.randomUUID()}.wav`;
+    const db = await getDbClient();
+    const { error } = await db.storage.from("audio").upload(storagePath, bytes, { contentType: "audio/wav" });
+    if (error) throw new Error(error.message);
+    const asset = await createAsset({
+      bucket: "audio",
+      storagePath,
+      mediaType: "audio",
+      durationMs: Math.round(seconds * 1000),
+    });
+    const rights = { voice_rights_confirmed_at: new Date().toISOString() };
+    const old = (await listIngredientsBySeries(seriesId)).find(
+      (item) => item.kind === "voice" && item.character_id === character.id,
+    );
+    const voice =
+      old ??
+      (await createIngredient({
+        seriesId,
+        kind: "voice",
+        name: `${character.name} voice`,
+        characterId: character.id,
+        mediaType: "audio",
+      }));
+    await updateIngredient(voice.id, {
+      primary_asset_id: asset.id,
+      generation_status: "ready",
+      generation_error: null,
+      metadata: rights,
+    });
+    revalidatePath(`/series/${seriesId}`, "layout");
+    return {};
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The voice could not be saved." };
+  }
+}
+
+export async function removeVoiceSampleAction(seriesId: string, voiceId: string): Promise<{ error?: string }> {
+  try {
+    await verifySeriesOwnership(seriesId);
+    const voice = await getIngredient(voiceId);
+    if (!voice || voice.series_id !== seriesId || voice.kind !== "voice") return { error: "Voice not found." };
+    await deleteIngredient(voiceId);
+    revalidatePath(`/series/${seriesId}`, "layout");
+    return {};
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The voice could not be removed." };
+  }
+}
 
 export async function generateVoiceAction(seriesId: string, formData: FormData) {
   const name = String(formData.get("name") ?? "").trim();

@@ -1,5 +1,7 @@
 import type { FilmFinishPlan } from "@/lib/film/sound-plan";
 
+import type { VoiceReference } from "@/lib/production/voices";
+
 export type StoredReference = { label: string; bucket: string; storagePath: string };
 
 /** Everything needed to run a shot later, with no logged-in user. */
@@ -7,6 +9,8 @@ export interface TakeJobParams {
   sceneId: string;
   prompt: string;
   references: StoredReference[];
+  /** Voice samples of the people who speak. Only HappyWan uses them. */
+  voices?: VoiceReference[];
   durationSeconds: number;
   resolution: string;
   aspectRatio: "9:16" | "16:9";

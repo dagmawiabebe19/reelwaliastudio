@@ -17,6 +17,7 @@ import {
   isSheetReadyForBinding,
 } from "@/lib/production/reference-readiness";
 import { mentionsName } from "@/lib/production/name-match";
+import { pickOutfits } from "@/lib/production/pick-outfit";
 import { pickBestReadyIngredient } from "@/lib/production/pick-ready-ingredient";
 import { resolveEffectiveBindingsForScene } from "@/lib/production/effective-bindings";
 
@@ -255,7 +256,11 @@ export async function collectBoundVideoReferenceAssets(
   const refs: VideoReferenceImage[] = [];
   const sheetCharacterIds = new Set<string>();
 
-  for (const { sheet } of effective.sheets) {
+  const outfits = pickOutfits(
+    scene.prompt ?? scene.title,
+    effective.sheets.map(({ sheet }) => sheet),
+  );
+  for (const sheet of outfits) {
     const asset = pickSheetAngleAsset(sheet.angles ?? []);
     if (!asset) continue;
 

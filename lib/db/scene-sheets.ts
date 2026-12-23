@@ -30,7 +30,7 @@ export async function listSceneSheets(sceneId: string) {
   const { data, error } = await supabase
     .from("scene_character_sheets")
     .select(
-      `*, character_sheets(id, name, character_id, costume_id, status,
+      `*, character_sheets(id, name, character_id, costume_id, status, created_at,
         character:character_id(id, name, ref_tag),
         costume:costume_id(id, name, ref_tag),
         angles:character_sheet_angles(angle_label, asset_id, assets:asset_id(bucket, storage_path, media_type)))`,

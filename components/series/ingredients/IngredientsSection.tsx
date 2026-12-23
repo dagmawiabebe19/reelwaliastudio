@@ -230,6 +230,7 @@ export function IngredientsSection({
       <CharactersSection
         seriesId={seriesId}
         characters={ingredients.filter((i) => i.kind === "character")}
+        voices={ingredients.filter((i) => i.kind === "voice")}
         costumesByCharacter={costumesByCharacter}
         sheetsByCharacter={sheetsByCharacter}
         episodes={episodes}

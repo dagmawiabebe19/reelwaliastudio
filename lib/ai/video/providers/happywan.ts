@@ -56,16 +56,21 @@ async function readJson(response: Response): Promise<TaskResponse> {
   }
 }
 
-export function buildHappyWanRequest(params: TakeJobParams, imageUrls: string[]) {
+export function buildHappyWanRequest(params: TakeJobParams, imageUrls: string[], voiceUrls: string[] = []) {
   const sound =
     params.audioMode === "ambient"
       ? " Sound: ambience and effects only, no spoken dialogue."
       : "";
+  const voices = voiceUrls.length
+    ? ` ${(params.voices ?? [])
+        .map((voice, i) => `Use Audio ${i + 1} only for ${voice.name}'s voice: its tone, pitch and accent, never its words.`)
+        .join(" ")}`
+    : "";
   const prompt = `${withImageReferences(
     "happywan",
     params.prompt,
     params.references.map((ref) => ref.label),
-  )}${sound} No subtitles or captions.`;
+  )}${sound}${voices} No subtitles or captions.`;
 
   if (prompt.length > MAX_PROMPT_CHARS) {
     throw new ProviderSubmitError("rejected", "HappyWan: this shot's prompt is too long.");
@@ -75,10 +80,13 @@ export function buildHappyWanRequest(params: TakeJobParams, imageUrls: string[])
     model: MODEL,
     input: {
       prompt,
-      media: imageUrls.map((url) => ({ type: "reference_image", url })),
+      media: [
+        ...imageUrls.map((url) => ({ type: "reference_image", url })),
+        ...voiceUrls.map((url) => ({ type: "reference_audio", url })),
+      ],
     },
     parameters: {
-      reference_task_type: imageUrls.length ? "reference" : "auto",
+      reference_task_type: imageUrls.length || voiceUrls.length ? "reference" : "auto",
       // Always explicit: Alibaba defaults to 1080P, which costs twice as much as 720P.
       resolution: params.resolution.toUpperCase(),
       ratio: params.aspectRatio,
@@ -109,7 +117,7 @@ function submitError(status: number, body: TaskResponse): ProviderSubmitError {
 }
 
 export function createHappyWanProvider(deps: {
-  signUrl: (ref: StoredReference) => Promise<string>;
+  signUrl: (ref: Omit<StoredReference, "label">) => Promise<string>;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
 }): VideoProvider {
@@ -122,8 +130,11 @@ export function createHappyWanProvider(deps: {
       let body: string;
       try {
         config = readHappyWanConfig(deps.env);
-        const urls = await Promise.all(params.references.map(deps.signUrl));
-        body = JSON.stringify(buildHappyWanRequest(params, urls));
+        const [images, voices] = await Promise.all([
+          Promise.all(params.references.map(deps.signUrl)),
+          Promise.all((params.voices ?? []).map(deps.signUrl)),
+        ]);
+        body = JSON.stringify(buildHappyWanRequest(params, images, voices));
       } catch (error) {
         if (error instanceof ProviderSubmitError) throw error;
         throw new ProviderSubmitError(

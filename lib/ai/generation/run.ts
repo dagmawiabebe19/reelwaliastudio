@@ -15,11 +15,13 @@ import { assertWithinLimits } from "@/lib/credits/limits";
 import { reserveCreditsChecked } from "@/lib/credits/meter";
 import { releaseReservation } from "@/lib/credits/mutations";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
+import { listIngredientsBySeries } from "@/lib/db/ingredients";
 import { effectiveOrientation, getScene } from "@/lib/db/scenes";
 import { getSeries } from "@/lib/db/series";
 import { createTake, markTakeFailed } from "@/lib/db/takes";
 import { composeVideoPrompt, normalizeShotIntent } from "@/lib/production/prompts";
 import { resolveSceneReferences } from "@/lib/production/resolve-references";
+import { voicesForShot } from "@/lib/production/voices";
 import { takeCreditReference } from "@/lib/video-jobs/settle";
 import { assertVideoJobsReady, insertVideoJob, videoJobStore } from "@/lib/video-jobs/store";
 
@@ -70,8 +72,13 @@ async function snapshotShot(
 
   const audioMode =
     params.audioMode ?? normalizeSeedanceAudioMode(scene.audio_mode) ?? "ambient";
+  const voices =
+    model.provider === "happywan" && audioMode === "full"
+      ? voicesForShot(scene.prompt ?? "", await listIngredientsBySeries(params.seriesId))
+      : [];
   return {
     sceneId: params.sceneId,
+    ...(voices.length ? { voices } : {}),
     prompt: composeVideoPrompt({
       scenePrompt: scene.prompt?.trim() || scene.title,
       shotIntent: normalizeShotIntent(params.shotIntent) ?? normalizeShotIntent(scene.shot_intent),

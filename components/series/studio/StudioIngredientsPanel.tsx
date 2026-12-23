@@ -10,6 +10,7 @@ import {
 } from "@/app/(app)/series/[id]/delete-actions";
 import { retryCharacterSheetAction } from "@/app/(app)/series/[id]/production-actions";
 import { pollSeriesLibraryStatusAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/studio-poll-actions";
+import { VoiceSample } from "@/components/series/ingredients/VoiceSample";
 import { FailedGenerationControls } from "@/components/series/ingredients/FailedGenerationControls";
 import { useFailedIngredientActions } from "@/components/series/ingredients/useFailedIngredientActions";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -328,8 +329,8 @@ export function StudioIngredientsPanel({
           ) : (
             <div className="space-y-2">
               {characters.map((character) => (
+                <div key={character.id} className="space-y-1">
                 <PanelRow
-                  key={character.id}
                   name={character.name}
                   refLabel={character.ref_tag}
                   status={character.generationStatus}
@@ -349,6 +350,8 @@ export function StudioIngredientsPanel({
                       : null
                   }
                 />
+                <VoiceSample seriesId={seriesId} character={character} voices={voices} />
+                </div>
               ))}
             </div>
           ),

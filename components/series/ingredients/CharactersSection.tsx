@@ -21,6 +21,7 @@ import {
 import { FalSafeRestyleControls } from "@/components/series/ingredients/FalSafeRestyleControls";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
+import { VoiceSample } from "@/components/series/ingredients/VoiceSample";
 import { IngredientDeleteButton } from "@/components/series/ingredients/IngredientDeleteButton";
 import { FailedGenerationControls } from "@/components/series/ingredients/FailedGenerationControls";
 import { estimateSheetCredits } from "@/lib/credits/pricing";
@@ -45,6 +46,7 @@ import type { CharacterSheetCardData, EpisodeOption, IngredientCardData } from "
 interface CharactersSectionProps {
   seriesId: string;
   characters: IngredientCardData[];
+  voices: IngredientCardData[];
   costumesByCharacter: Record<string, IngredientCardData[]>;
   sheetsByCharacter: Record<string, CharacterSheetCardData[]>;
   episodes: EpisodeOption[];
@@ -61,6 +63,7 @@ function GenerationBadge({ status }: { status?: string | null }) {
 export function CharactersSection({
   seriesId,
   characters,
+  voices,
   costumesByCharacter,
   sheetsByCharacter,
   episodes,
@@ -270,7 +273,8 @@ export function CharactersSection({
                     />
 
                   </div>
-                  <div className="col-span-2">
+                  <div className="col-span-2 space-y-2">
+                    <VoiceSample seriesId={seriesId} character={character} voices={voices} />
                     <Fold title="Outfits and extra angles" count={costumes.length + sheets.length}>
                     <div className="space-y-4">
 

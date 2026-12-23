@@ -35,6 +35,8 @@ import {
 import { getIngredientRefUrl } from "@/lib/ai/generation/ingredient-generation";
 import type { GenerationProgressCallback } from "@/lib/generation/progress";
 import type { GenerateImageInput } from "@/lib/ai/image/types";
+import { getIngredient } from "@/lib/db/ingredients";
+import { splitVoice } from "@/lib/episode-plan/plan";
 import { getSeries } from "@/lib/db/series";
 import { normalizeReferenceStyle } from "@/lib/production/reference-style";
 
@@ -162,9 +164,14 @@ async function runSheetGenerationCore(
   if (!sheet) throw new Error("Character sheet not found.");
 
   const characterName = sheet.character?.name ?? "Character";
+  // Dress the pictures in the script's clothes, so they agree with every shot.
+  const person = await getIngredient(sheet.character_id);
+  const wardrobe = splitVoice(person?.description ?? "").wardrobe;
   const costumeNote = sheet.costume
     ? `Wearing costume: ${sheet.costume.name}.`
-    : "Base wardrobe from character reference.";
+    : wardrobe
+      ? `Wearing exactly: ${wardrobe}. Take only the face, hair and build from the reference image, not its clothes.`
+      : "Base wardrobe from character reference.";
 
   const series = await getSeries(sheet.series_id);
   const referenceStyle = normalizeReferenceStyle(series?.reference_style);
