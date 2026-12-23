@@ -8,6 +8,7 @@ import { isInsufficientCreditsError } from "@/lib/credits/errors";
 import { estimateSheetCredits } from "@/lib/credits/pricing";
 import { withCredits, withCreditsAbortable } from "@/lib/credits/meter";
 import { runOpenAiImage } from "@/lib/ai/image/openai-image";
+import { runQwenImage } from "@/lib/ai/image/qwen-image";
 import { runSeedream } from "@/lib/ai/image/seedream";
 import {
   runWithConcurrencySettled,
@@ -67,7 +68,14 @@ function safeProgress(
 async function runImageForAngle(
   input: GenerateImageInput,
   options?: { preferSeedreamOnModeration?: boolean },
-): Promise<{ persisted: NonNullable<Awaited<ReturnType<typeof runOpenAiImage>>["persistedAssets"]>[0] }> {
+): Promise<{
+  persisted: NonNullable<Awaited<ReturnType<typeof runOpenAiImage>>["persistedAssets"]>[0];
+  model: "qwen-image" | "openai-image";
+}> {
+  const qwen = await runQwenImage(input);
+  if (!qwen.error && qwen.persistedAssets?.[0]) return { persisted: qwen.persistedAssets[0], model: "qwen-image" };
+  throwIfAborted(input.abortSignal);
+
   const openAiResult = await withImageRetries(
     `sheet-angle:${input.sceneId}`,
     () => runOpenAiImage(input),
@@ -75,7 +83,7 @@ async function runImageForAngle(
   );
 
   if (!openAiResult.error && openAiResult.persistedAssets?.[0]) {
-    return { persisted: openAiResult.persistedAssets[0] };
+    return { persisted: openAiResult.persistedAssets[0], model: "openai-image" };
   }
 
   const openAiError = openAiResult.error ?? "Failed to generate angle.";
@@ -87,7 +95,7 @@ async function runImageForAngle(
   ) {
     const seedreamResult = await runSeedream(input);
     if (!seedreamResult.error && seedreamResult.persistedAssets?.[0]) {
-      return { persisted: seedreamResult.persistedAssets[0] };
+      return { persisted: seedreamResult.persistedAssets[0], model: "openai-image" };
     }
     if (seedreamResult.error?.includes("pending integration")) {
       throw new Error(moderationUserMessage());
@@ -111,7 +119,7 @@ async function generateSheetAngle(input: {
   refUrls: string[];
   abortSignal?: AbortSignal;
   onBillableWorkStarted?: () => void;
-}): Promise<void> {
+}): Promise<"qwen-image" | "openai-image"> {
   const imageInput: GenerateImageInput = {
     prompt: input.prompt,
     refImageUrls: input.refUrls,
@@ -124,7 +132,7 @@ async function generateSheetAngle(input: {
     onBillableWorkStarted: input.onBillableWorkStarted,
   };
 
-  const { persisted } = await runImageForAngle(imageInput, {
+  const { persisted, model } = await runImageForAngle(imageInput, {
     preferSeedreamOnModeration: true,
   });
 
@@ -135,7 +143,7 @@ async function generateSheetAngle(input: {
     width: persisted.width ?? null,
     height: persisted.height ?? null,
     source: "generated",
-    model: "openai-image",
+    model,
     prompt: input.prompt,
   });
 
@@ -144,6 +152,7 @@ async function generateSheetAngle(input: {
     assetId: asset.id,
     angleLabel: input.angle,
   });
+  return model;
 }
 
 type SheetGenerationOptions = {
@@ -159,7 +168,7 @@ async function runSheetGenerationCore(
   sheetId: string,
   onProgress?: GenerationProgressCallback,
   options?: SheetGenerationOptions,
-): Promise<{ status: "ready" }> {
+): Promise<{ status: "ready"; credits: number }> {
   const sheet = await getCharacterSheet(sheetId);
   if (!sheet) throw new Error("Character sheet not found.");
 
@@ -168,9 +177,9 @@ async function runSheetGenerationCore(
   const person = await getIngredient(sheet.character_id);
   const wardrobe = splitVoice(person?.description ?? "").wardrobe;
   const costumeNote = sheet.costume
-    ? `Wearing costume: ${sheet.costume.name}.`
+    ? `Wearing exactly the outfit in Image 2 (${sheet.costume.name}).`
     : wardrobe
-      ? `Wearing exactly: ${wardrobe}. Take only the face, hair and build from the reference image, not its clothes.`
+      ? `Wearing exactly: ${wardrobe}. Image 1 shows only the face, hair and build, not the clothes.`
       : "Base wardrobe from character reference.";
 
   const series = await getSeries(sheet.series_id);
@@ -204,7 +213,7 @@ async function runSheetGenerationCore(
     if (options?.markFalSafeStyled) {
       await updateCharacterSheetFalSafe(sheetId, true);
     }
-    return { status: "ready" };
+    return { status: "ready", credits: 0 };
   }
 
   await updateCharacterSheetStatus(sheetId, "pending", null);
@@ -220,7 +229,7 @@ async function runSheetGenerationCore(
       const prompt = sheetAnglePrompt(angle, characterName, costumeNote, {
         referenceStyle,
       });
-      await generateSheetAngle({
+      return generateSheetAngle({
         sheetId,
         angle,
         prompt,
@@ -228,15 +237,17 @@ async function runSheetGenerationCore(
         abortSignal: options?.abortSignal,
         onBillableWorkStarted: options?.onBillableWorkStarted,
       });
-      return angle;
     },
   );
 
+  const made = { qwen: 0, openai: 0 };
   let completed = existingAngles.size;
   for (let i = 0; i < settled.length; i++) {
     const result = settled[i];
     const angle = anglesToGenerate[i];
-    if (result.status === "rejected") {
+    if (result.status === "fulfilled") {
+      made[result.value === "qwen-image" ? "qwen" : "openai"] += 1;
+    } else {
       if (result.reason instanceof CopilotAbortError) {
         throw result.reason;
       }
@@ -264,7 +275,7 @@ async function runSheetGenerationCore(
   if (options?.markFalSafeStyled) {
     await updateCharacterSheetFalSafe(sheetId, true);
   }
-  return { status: "ready" };
+  return { status: "ready", credits: estimateSheetCredits(made) };
 }
 
 export async function executeSheetGeneration(
@@ -274,6 +285,7 @@ export async function executeSheetGeneration(
 ): Promise<{ status: "ready" | "failed"; error?: string }> {
   const userId = await getActiveUserId();
   const estimate = estimateSheetCredits();
+  // The clean-up of unfinished charges looks for this exact name.
   const reference = `openai-image:sheet:${sheetId}`;
 
   try {
@@ -291,7 +303,7 @@ export async function executeSheetGeneration(
               options.onBillableWorkStarted?.();
             },
           });
-          return { result, actualCredits: estimate };
+          return { result, actualCredits: result.credits };
         },
         { abortSignal: options.abortSignal },
       );
@@ -299,7 +311,7 @@ export async function executeSheetGeneration(
 
     return await withCredits(userId, estimate, reference, async () => {
       const result = await runSheetGenerationCore(sheetId, onProgress, options);
-      return { result, actualCredits: estimate };
+      return { result, actualCredits: result.credits };
     });
   } catch (error) {
     if (error instanceof CopilotAbortError) {

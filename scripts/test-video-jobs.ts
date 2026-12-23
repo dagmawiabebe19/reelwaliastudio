@@ -45,6 +45,7 @@ import { mixFilm } from "@/lib/film/mix";
 import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
+import { buildQwenImageRequest, createPacer, qwenImageUrl } from "@/lib/ai/image/qwen-request";
 import { pickOutfits } from "@/lib/production/pick-outfit";
 import { encodeWav, readVoiceWav, trimVoice, voicesForShot, VOICE_SAMPLE_RATE } from "@/lib/production/voices";
 import { mentionsName } from "@/lib/production/name-match";
@@ -361,6 +362,23 @@ test("voice samples go only to people who speak, and only their sound is copied"
   assert.equal(readVoiceWav(new Uint8Array(100)), null);
 });
 
+test("Qwen angle pictures stay in the cheap size and under five a minute", () => {
+  const { body, width, height } = buildQwenImageRequest({
+    prompt: "p", refImageUrls: ["a", "b", "c", "d"], aspectRatio: "9:16",
+  });
+  assert.ok(width * height <= 2_250_000);
+  assert.deepEqual(body.input.messages[0].content, [{ image: "a" }, { image: "b" }, { image: "c" }, { text: "p" }]);
+  assert.throws(() => qwenImageUrl(429, { code: "Throttling" }), /429, Throttling/);
+  assert.equal(qwenImageUrl(200, { output: { choices: [{ message: { content: [{ image: "u" }] } }] } }), "u");
+
+  let now = 0;
+  const pace = createPacer({ perMinute: 5, maxWaitMs: 125_000, now: () => now });
+  const waits = Array.from({ length: 16 }, () => pace());
+  assert.deepEqual(waits, [...Array(5).fill(0), ...Array(5).fill(61_000), ...Array(5).fill(122_000), null]);
+  now = 200_000;
+  assert.equal(pace(), 0);
+});
+
 test("HappyWan answers map to the right action", async () => {
   const submitWith = (status: number, body: unknown) =>
     createHappyWanProvider({
@@ -566,9 +584,9 @@ test("episode plans are cleaned, reuse known cast and are priced", () => {
   assert.deepEqual(plan.cast.map((p) => p.name), ["Sara", "Al"]);
   assert.deepEqual(plan.shots.map((s) => s.seconds), [20, 5]);
   assert.ok(mentionsName(plan.shots[0].prompt, "Al") && mentionsName(plan.shots[1].prompt, "Garage"));
-  const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165 });
+  const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165, perAngle: 0.046 });
   assert.equal(cost.pictureCount, 7);
-  assert.ok(Math.abs(cost.total - (2.5 + 7 * 0.165 + 25 * 0.0108 + 2 * 0.03)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (2.5 + 2 * 0.165 + 5 * 0.046 + 25 * 0.0108 + 2 * 0.03)) < 1e-9);
   assert.throws(() => normalizePlan({ shots: [] }, known), /no shots/);
   assert.throws(() => parsePlanJson("sorry"), /unreadable/);
   assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", wardrobe: "", voice: "Low" });

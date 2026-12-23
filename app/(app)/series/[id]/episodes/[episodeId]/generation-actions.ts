@@ -9,12 +9,10 @@ import { estimateVideoCredits } from "@/lib/credits/pricing";
 import { queueTakes, requireConfiguredVideoModel } from "@/lib/ai/generation/run";
 import {
   clampVideoDuration,
-  getVideoModel,
-  resolveSceneVideoModel,
+  DEFAULT_VIDEO_MODEL_ID,
   resolveVideoResolution,
 } from "@/lib/ai/video/catalog";
 import { runVideoJobs } from "@/lib/video-jobs";
-import { assertVideoJobsReady } from "@/lib/video-jobs/store";
 import {
   type GenerationQualityMode,
   type SeedanceAudioMode,
@@ -64,8 +62,6 @@ export async function generateTakesAction(input: {
   seriesId: string;
   episodeId: string;
   quality: GenerationQualityMode;
-  /** Defaults to the model saved on the shot, then the studio default. */
-  modelId?: string;
   durationSeconds?: number;
   takeCount?: number;
   shotIntentOverride?: string | null;
@@ -99,9 +95,7 @@ export async function generateTakesAction(input: {
     }
 
     const takeCount = Math.min(5, Math.max(1, Math.round(input.takeCount ?? 1)));
-    const model = requireConfiguredVideoModel(
-      input.modelId ?? resolveSceneVideoModel(scene.video_model).id,
-    );
+    const model = requireConfiguredVideoModel(DEFAULT_VIDEO_MODEL_ID);
     const resolution = resolveVideoResolution(model, input.quality);
     const durationSeconds = clampVideoDuration(
       model,
@@ -154,29 +148,6 @@ export async function generateTakesAction(input: {
     return { takeIds, status: "pending" as const, estimatedCredits: estimatePerTake * takeIds.length };
   } catch (error) {
     return formatActionError(error, "Generation failed to start.");
-  }
-}
-
-/** Remember which video model this shot uses, for single and whole-episode runs. */
-export async function setSceneVideoModelAction(input: {
-  sceneId: string;
-  seriesId: string;
-  episodeId: string;
-  modelId: string;
-}) {
-  try {
-    parseUuid(input.sceneId, "sceneId");
-    parseUuid(input.seriesId, "seriesId");
-    parseUuid(input.episodeId, "episodeId");
-    if (!getVideoModel(input.modelId)) return { error: "Unknown video model." };
-    const { verifySceneOwnership } = await import("@/lib/db/scenes");
-    await verifySceneOwnership(input.sceneId);
-    await assertVideoJobsReady();
-    await updateScene(input.sceneId, { video_model: input.modelId });
-    revalidatePath(`/series/${input.seriesId}/episodes/${input.episodeId}`);
-    return { success: true };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "Could not save the video model." };
   }
 }
 

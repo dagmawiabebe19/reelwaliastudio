@@ -13,6 +13,8 @@ export const MARKUP = 2.0;
 
 /** gpt-image-2, "high" quality, 1024x1536 (OpenAI image generation guide, Dec 2026). */
 export const OPENAI_IMAGE_BASE_USD_PER_IMAGE = 0.165;
+/** qwen-image-3.0-pro, 1K, Singapore: $0.04 a picture plus $0.003 for each of two references. */
+export const ANGLE_IMAGE_USD = 0.046;
 
 /** @deprecated Use estimateCopilotTurnCredits(modelId) for reserve; commit is usage-based. */
 export const COPILOT_TURN_CREDITS = 1;
@@ -213,8 +215,9 @@ export function estimateImageCredits(imageCount: number): number {
   return usdToCredits(OPENAI_IMAGE_BASE_USD_PER_IMAGE * count);
 }
 
-export function estimateSheetCredits(): number {
-  return estimateImageCredits(5);
+/** Angles use Qwen. Any it can't make are made, and charged, at the main picture price. */
+export function estimateSheetCredits(made: { qwen: number; openai: number } = { qwen: 5, openai: 0 }): number {
+  return usdToCredits(made.qwen * ANGLE_IMAGE_USD + made.openai * OPENAI_IMAGE_BASE_USD_PER_IMAGE);
 }
 
 const SCREENPLAY_MAP_CHUNK_SIZE = 20;

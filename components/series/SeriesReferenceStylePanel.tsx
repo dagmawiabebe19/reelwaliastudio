@@ -40,7 +40,7 @@ export function SeriesReferenceStylePanel({
           <h3 className="text-sm font-medium text-foreground">Fal-safe reference style</h3>
           <p className="mt-1 text-xs text-muted">
             Appended to every character headshot and sheet prompt for this series so restyles stay
-            consistent and clear Seedance&apos;s likeness filter.
+            consistent and clear the video model&apos;s checks.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -74,7 +74,7 @@ export function SeriesReferenceStylePanel({
               onClick={() => {
                 if (
                   !window.confirm(
-                    `Restyle all ${characterCount} characters sequentially? The cascade pauses after the first character until you confirm a Draft Seedance test passed.`,
+                    `Restyle all ${characterCount} characters sequentially? The cascade pauses after the first character until you confirm a draft video test passed.`,
                   )
                 ) {
                   return;

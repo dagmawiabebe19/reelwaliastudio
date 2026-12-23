@@ -148,13 +148,13 @@ export function planSeconds(plan: Pick<EpisodePlan, "shots">): number {
 export function planCost(
   plan: EpisodePlan,
   known: { people: string[]; places: string[] },
-  price: { videoPerSecond: number; perPicture: number },
+  price: { videoPerSecond: number; perPicture: number; perAngle: number },
 ): { video: number; pictures: number; pictureCount: number; finish: number; total: number } {
-  const pictureCount =
-    newOnes(plan.cast, known.people).length * PICTURES_PER_PERSON +
-    newOnes(plan.places, known.places).length;
+  const people = newOnes(plan.cast, known.people).length;
+  const places = newOnes(plan.places, known.places).length;
+  const pictureCount = people * PICTURES_PER_PERSON + places;
   const video = planSeconds(plan) * price.videoPerSecond;
-  const pictures = pictureCount * price.perPicture;
+  const pictures = (people + places) * price.perPicture + people * (PICTURES_PER_PERSON - 1) * price.perAngle;
   // Music, room sound and one quality check per clip.
   const finish = soundUsd(planSeconds(plan)) + plan.shots.length * CHECK_USD;
   return { video, pictures, pictureCount, finish, total: video + pictures + finish };

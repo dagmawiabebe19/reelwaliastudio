@@ -57,7 +57,7 @@ export function NewStory({
   show: StoryShow | null;
   /** The planned story for this episode, from the show's outline. */
   idea: string;
-  price: { videoPerSecond: number; perPicture: number };
+  price: { videoPerSecond: number; perPicture: number; perAngle: number };
   initialDraft?: Draft | null;
 }) {
   const router = useRouter();

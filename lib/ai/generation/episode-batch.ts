@@ -135,7 +135,7 @@ export async function planEpisodeBatchGeneration(input: {
       continue;
     }
 
-    const model = resolveSceneVideoModel(scene.video_model);
+    const model = resolveSceneVideoModel(null);
     try {
       requireConfiguredVideoModel(model.id);
     } catch (error) {

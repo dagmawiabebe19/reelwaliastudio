@@ -39,20 +39,17 @@ export function sheetAnglePrompt(
   options?: { referenceStyle?: string | null },
 ): string {
   const angleInstruction: Record<SheetAngle, string> = {
-    front: "front-facing turnaround view",
+    front: "front-facing view, looking straight at the camera",
     left_profile: "left profile view (subject facing frame left)",
     right_profile: "right profile view (subject facing frame right)",
     three_quarter: "three-quarter view turned slightly from front",
     back: "back view facing away from camera",
   };
 
-  const match = costumeNote.startsWith("Wearing exactly:")
-    ? "Match the reference image exactly for the face and hair. No props, no text."
-    : "Match the reference images exactly for face and costume. No props, no text.";
   const base =
-    `Character turnaround sheet — ${angleInstruction[angle]} of ${characterName} (fictional person, not resembling any real individual). ${costumeNote} ` +
-    "Clean neutral seamless studio background, even lighting, consistent wardrobe and face identity across all angles. " +
-    match;
+    `Full-body picture of ${characterName}, the fictional person in Image 1, ${angleInstruction[angle]}. ${costumeNote} ` +
+    "Keep the face, age, hair and build from Image 1 exactly. Real photograph, natural skin texture. " +
+    "Clean neutral seamless studio background, even lighting. One person, one view, one picture. No props, no text.";
 
   const style = options?.referenceStyle?.trim();
   if (!style) return base;

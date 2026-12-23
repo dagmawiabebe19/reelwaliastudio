@@ -6,7 +6,7 @@ import {
   listCharacterSheetsByCharacter,
   pickBestReadySheet,
 } from "@/lib/db/character-sheets";
-import { listIngredientsBySeries } from "@/lib/db/ingredients";
+import { getIngredient, listIngredientsBySeries } from "@/lib/db/ingredients";
 import { getScene, updateScene } from "@/lib/db/scenes";
 import { listSceneSheets, bindSheetToScene } from "@/lib/db/scene-sheets";
 import { bindIngredientToScene } from "@/lib/db/scene-ingredients";
@@ -239,7 +239,7 @@ function pickSheetAngleAsset(
   return angles.find((angle) => angle.assets)?.assets ?? null;
 }
 
-/** One image per bound character sheet + location, up to the chosen model's limit. */
+/** Each person's full outfit and face, plus each location, up to the chosen model's limit. */
 export async function collectBoundVideoReferenceAssets(
   sceneId: string,
   maxImages = 9,
@@ -255,6 +255,8 @@ export async function collectBoundVideoReferenceAssets(
 
   const refs: VideoReferenceImage[] = [];
   const sheetCharacterIds = new Set<string>();
+  // Last in the list, so a model with a small limit drops these first.
+  const faces: VideoReferenceImage[] = [];
 
   const outfits = pickOutfits(
     scene.prompt ?? scene.title,
@@ -265,6 +267,16 @@ export async function collectBoundVideoReferenceAssets(
     if (!asset) continue;
 
     const characterName = sheet.character?.name ?? sheet.name ?? "Character";
+    // The full-body picture carries the clothes. Its face is small, so the close-up goes too.
+    const face = sheet.character_id ? (await getIngredient(sheet.character_id))?.assets : null;
+    if (face) {
+      faces.push({
+        label: `${characterName}'s face close-up, for the face only and not the clothes`,
+        bucket: face.bucket,
+        storagePath: face.storage_path,
+        signedUrl: await getSignedUrl(face.bucket, face.storage_path),
+      });
+    }
     const label = sheet.costume?.name
       ? `${characterName} · ${sheet.costume.name} sheet`
       : `${characterName} sheet`;
@@ -308,7 +320,7 @@ export async function collectBoundVideoReferenceAssets(
     }
   }
 
-  return refs.slice(0, maxImages);
+  return [...refs, ...faces].slice(0, maxImages);
 }
 
 export async function getSheetRefUrls(sheetId: string): Promise<string[]> {

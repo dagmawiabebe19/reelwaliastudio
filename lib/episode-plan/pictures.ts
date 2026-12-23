@@ -2,7 +2,7 @@ import "server-only";
 
 import { executeIngredientImageGeneration } from "@/lib/ai/generation/ingredient-generation";
 import { executeSheetGeneration } from "@/lib/ai/generation/sheet-generation";
-import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
+import { ANGLE_IMAGE_USD, OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import {
   createCharacterSheet,
   listCharacterSheetsByCharacter,
@@ -11,7 +11,7 @@ import {
 import { listIngredientsBySeries } from "@/lib/db/ingredients";
 import { listScenesByEpisode } from "@/lib/db/scenes";
 import { getSeries } from "@/lib/db/series";
-import { PICTURES_PER_PERSON, splitVoice } from "@/lib/episode-plan/plan";
+import { splitVoice } from "@/lib/episode-plan/plan";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
 import { mentionsName } from "@/lib/production/name-match";
 import { LOCATION_ESTABLISHING_PREFIX, SHEET_ANGLES } from "@/lib/production/prompts";
@@ -31,7 +31,9 @@ type Need = {
   kind: "person" | "place";
   busy: boolean;
   failed: string | null;
-  pictures: number;
+  /** The main picture, then the cheaper angles made from it. */
+  main: 0 | 1;
+  angles: number;
 };
 
 const recent = (at: string) => Date.now() - new Date(at).getTime() < STALE_MS;
@@ -60,7 +62,8 @@ export async function listMissingPictures(seriesId: string, episodeId: string): 
             kind: "place",
             busy: item.generation_status === "pending" && recent(item.updated_at),
             failed: item.generation_status === "failed" ? item.generation_error : null,
-            pictures: 1,
+            main: 1,
+            angles: 0,
           });
         }
         continue;
@@ -79,7 +82,8 @@ export async function listMissingPictures(seriesId: string, episodeId: string): 
           item.generation_status === "failed"
             ? item.generation_error
             : (failedSheet?.generation_error ?? null),
-        pictures: ready ? SHEET_ANGLES.length - made : PICTURES_PER_PERSON,
+        main: ready ? 0 : 1,
+        angles: ready ? SHEET_ANGLES.length - made : SHEET_ANGLES.length,
       });
     }
   }
@@ -87,10 +91,9 @@ export async function listMissingPictures(seriesId: string, episodeId: string): 
 }
 
 export function picturesUsd(needs: Need[]): number {
-  return (
-    needs.filter((need) => !need.busy).reduce((sum, need) => sum + need.pictures, 0) *
-    OPENAI_IMAGE_BASE_USD_PER_IMAGE
-  );
+  return needs
+    .filter((need) => !need.busy)
+    .reduce((sum, need) => sum + need.main * OPENAI_IMAGE_BASE_USD_PER_IMAGE + need.angles * ANGLE_IMAGE_USD, 0);
 }
 
 /** Only one server run may work on an item. The loser simply leaves it alone. */

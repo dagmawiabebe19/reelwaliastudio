@@ -4,17 +4,13 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
-import {
-  generateTakesAction,
-  setSceneVideoModelAction,
-} from "@/app/(app)/series/[id]/episodes/[episodeId]/generation-actions";
+import { generateTakesAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/generation-actions";
 import { updateSceneAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/actions";
 import { getMyCreditBalanceAction } from "@/app/(app)/credits/balance-action";
 import { Button } from "@/components/ui/Button";
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
 import {
-  VIDEO_MODELS,
   clampVideoDuration,
   estimateVideoUsd,
   resolveSceneVideoModel,
@@ -47,7 +43,6 @@ interface GenerationPanelProps {
   episodeId: string;
   videoModels: VideoModelOption[];
   /** Saved on the shot; empty means the studio default. */
-  videoModelId?: string | null;
   scenePrompt?: string | null;
   shotIntent?: string | null;
   audioMode?: string | null;
@@ -96,7 +91,6 @@ export function GenerationPanel({
   seriesId,
   episodeId,
   videoModels,
-  videoModelId = null,
   scenePrompt = "",
   shotIntent: segmentShotIntent = null,
   audioMode: segmentAudioMode = null,
@@ -110,14 +104,13 @@ export function GenerationPanel({
   const [pending, startTransition] = useTransition();
   const [takeCount, setTakeCount] = useState(1);
   const [quality, setQuality] = useState<GenerationQualityMode>("final");
-  const [modelId, setModelId] = useState(videoModelId);
-  const model = resolveSceneVideoModel(modelId);
+  const model = resolveSceneVideoModel(null);
   const configuredIds = useMemo(
     () => new Set(videoModels.filter((option) => option.configured).map((option) => option.id)),
     [videoModels],
   );
   const [duration, setDuration] = useState(() =>
-    clampVideoDuration(resolveSceneVideoModel(videoModelId), segmentDurationSeconds),
+    clampVideoDuration(model, segmentDurationSeconds),
   );
   const [shotIntentOverride, setShotIntentOverride] = useState<ShotIntent | null>(null);
   const [audioModeOverride, setAudioModeOverride] = useState<SeedanceAudioMode | null>(null);
@@ -158,10 +151,8 @@ export function GenerationPanel({
 
   // The parent remounts this panel for each shot, so only the saved length can change here.
   useEffect(() => {
-    setDuration(clampVideoDuration(resolveSceneVideoModel(modelId), segmentDurationSeconds));
-    // A model change clamps the length itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segmentDurationSeconds]);
+    setDuration(clampVideoDuration(model, segmentDurationSeconds));
+  }, [model, segmentDurationSeconds]);
 
   useEffect(() => {
     void getMyCreditBalanceAction().then((result) => {
@@ -173,25 +164,6 @@ export function GenerationPanel({
       }
     });
   }, []);
-
-  function handleModelChange(nextId: string) {
-    const previousId = modelId;
-    const next = resolveSceneVideoModel(nextId);
-    setModelId(next.id);
-    setDuration((current) => clampVideoDuration(next, current));
-    startTransition(async () => {
-      const result = await setSceneVideoModelAction({
-        sceneId,
-        seriesId,
-        episodeId,
-        modelId: next.id,
-      });
-      if ("error" in result && result.error) {
-        setModelId(previousId);
-        alert(result.error);
-      }
-    });
-  }
 
   function saveShot(patch: Parameters<typeof updateSceneAction>[3]) {
     startTransition(async () => {
@@ -213,7 +185,6 @@ export function GenerationPanel({
         seriesId,
         episodeId,
         quality,
-        modelId: model.id,
         durationSeconds: duration,
         takeCount,
         shotIntentOverride: shotIntentOverride ?? undefined,
@@ -256,25 +227,6 @@ export function GenerationPanel({
           </span>
         </summary>
         <div className="grid grid-cols-2 gap-3 border-t border-border p-3">
-          <div className="col-span-2">
-            <Field label="Video model">
-              <select
-                value={model.id}
-                onChange={(e) => handleModelChange(e.target.value)}
-                className={selectClass}
-              >
-                {VIDEO_MODELS.map((option) => {
-                  const ready = configuredIds.has(option.id);
-                  const rate = option.usdPerSecond[option.finalResolution] ?? 0;
-                  return (
-                    <option key={option.id} value={option.id} disabled={!ready}>
-                      {option.label} · {formatUsd(rate)}/s{ready ? "" : " (not set up)"}
-                    </option>
-                  );
-                })}
-              </select>
-            </Field>
-          </div>
           <Field label="Length">
             <select
               value={duration}

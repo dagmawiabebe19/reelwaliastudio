@@ -22,7 +22,7 @@ export default async function AdminVideoPage() {
           Video models
         </h1>
         <p className="max-w-3xl text-sm text-muted">
-          Pick a model per shot in the episode studio. New shots use HappyWan.
+          Every clip uses HappyWan. The others are only listed for old takes.
         </p>
       </header>
 

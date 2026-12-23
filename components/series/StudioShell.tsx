@@ -366,7 +366,6 @@ export function StudioShell({
                 seriesId={seriesId}
                 episodeId={episodeId}
                 videoModels={videoModels}
-                videoModelId={selectedScene.video_model}
                 scenePrompt={selectedScene.prompt}
                 shotIntent={selectedScene.shot_intent}
                 audioMode={selectedScene.audio_mode}

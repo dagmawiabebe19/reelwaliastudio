@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { NewStory } from "@/components/new/NewStory";
 import { estimateVideoUsd, resolveSceneVideoModel } from "@/lib/ai/video/catalog";
 import { requireUser } from "@/lib/auth/getUser";
-import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
+import { ANGLE_IMAGE_USD, OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import { listIngredientsBySeries, verifySeriesOwnership } from "@/lib/db/ingredients";
 import { getSeries } from "@/lib/db/series";
 import { savedScriptChars } from "@/lib/episode-plan/saved-script";
@@ -55,6 +55,7 @@ export default async function NewPage({
           durationSeconds: 1,
         }),
         perPicture: OPENAI_IMAGE_BASE_USD_PER_IMAGE,
+        perAngle: ANGLE_IMAGE_USD,
       }}
     />
   );

@@ -170,7 +170,7 @@ export function FalSafeRestyleControls({
       {showDraftTests && segments.length > 0 ? (
         <div className="space-y-1.5">
           <p className="text-[11px] text-muted">
-            Run draft test on a bound segment to verify Seedance accepts the restyled refs:
+            Run draft test on a bound segment to verify the video model accepts the restyled refs:
           </p>
           <ul className="space-y-1">
             {segments.slice(0, 4).map((segment) => (
