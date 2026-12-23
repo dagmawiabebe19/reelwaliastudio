@@ -31,7 +31,7 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
   const ordered = [...active, ...archived];
 
   return (
-    <div className="relative inline-flex max-w-full items-center">
+    <div className="relative inline-flex min-w-0 max-w-full items-center">
       <label htmlFor="episode-switcher" className="sr-only">
         Switch episode
       </label>
@@ -44,7 +44,7 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
             router.push(`/series/${seriesId}/episodes/${nextId}`);
           }
         }}
-        className="studio-episode-switcher appearance-none truncate pr-7 font-display text-sm font-medium text-foreground"
+        className="studio-episode-switcher w-full !min-w-0 appearance-none truncate !pr-7 !text-left font-display text-sm font-medium text-foreground"
         title="Switch episode"
       >
         {active.length > 0 ? (

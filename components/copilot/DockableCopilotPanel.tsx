@@ -258,7 +258,7 @@ export function DockableCopilotPanel() {
 
   return (
     <aside
-      className={`relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-border bg-surface ${
+      className={`relative flex h-full min-h-0 max-w-full shrink-0 flex-col max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-50 max-lg:shadow-2xl overflow-hidden border-border bg-surface ${
         prefs.dock === "left" ? "border-r" : "border-l"
       }`}
       style={{ width: prefs.width }}

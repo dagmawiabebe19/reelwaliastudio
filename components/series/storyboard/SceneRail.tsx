@@ -2,27 +2,15 @@
 
 import { memo, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, ChevronRight, Clapperboard, GripVertical, MoreHorizontal, RotateCcw } from "lucide-react";
+import { Clapperboard, Plus } from "lucide-react";
 import {
-  archiveSceneAction,
   createSceneAction,
   reorderScenesAction,
-  unarchiveSceneAction,
 } from "@/app/(app)/series/[id]/episodes/[episodeId]/actions";
-import {
-  deleteSceneAction,
-  getSceneDeletePreviewAction,
-} from "@/app/(app)/series/[id]/delete-actions";
 import { Button } from "@/components/ui/Button";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
-import { GeneratingPulse } from "@/components/ui/Skeleton";
-import { Lightbox, LightboxImageButton, useLightbox } from "@/components/ui/Lightbox";
 import type { TakeCardData } from "@/components/series/generation/TakesStrip";
 import type { Episode, Orientation } from "@/lib/db/types";
 import {
-  countReadyTakes,
-  orientationAspectClass,
   resolveRepresentativeTake,
   sceneHasPendingVideoTake,
 } from "@/lib/storyboard/studio-visuals";
@@ -43,7 +31,6 @@ import { effectiveOrientation } from "@/lib/storyboard/orientation";
 import { noteStudioRender } from "@/lib/debug/studio-render-count";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 
-const ARCHIVE_DROP_ID = "__archive_drop__";
 const STRIP_END_DROP_ID = "__strip_end__";
 const SCENE_DRAG_MIME = "application/x-reelwalia-scene-id";
 
@@ -58,70 +45,17 @@ interface SceneRailProps {
   takesByScene?: Record<string, TakeCardData[]>;
 }
 
-function SegmentThumbnail({
-  url,
-  mediaType,
-  title,
-}: {
-  url: string | null;
-  mediaType: "image" | "video" | null;
-  title: string;
-}) {
-  const lightbox = useLightbox();
-
-  if (!url) {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-background px-2 text-center">
-        <span className="font-display text-[9px] tracking-widest text-muted">Ready</span>
-        <span className="line-clamp-2 text-[10px] leading-tight text-foreground/80">{title}</span>
-      </div>
-    );
-  }
-
-  if (mediaType === "video") {
-    return (
-      <video
-        src={url}
-        muted
-        playsInline
-        preload="metadata"
-        className="h-full w-full object-cover"
-      />
-    );
-  }
-
-  return (
-    <>
-      <LightboxImageButton
-        src={url}
-        alt={title}
-        caption={title}
-        onOpenGallery={lightbox.openGallery}
-        className="h-full w-full"
-      />
-      <Lightbox state={lightbox.state} onClose={lightbox.close} />
-    </>
-  );
-}
-
-function SegmentCard({
+function ShotCard({
   scene,
   sceneNumber,
   orientation,
   takes,
-  seriesId,
   isSelected,
   isHighlighted,
-  isGenerating,
-  isArchivedView,
   isDragging,
   isDropTarget,
-  menuOpen,
-  onToggleMenu,
+  draggable,
   onSelect,
-  onArchive,
-  onRestore,
-  onDeleted,
   onDragStart,
   onDragEnd,
   onCardDragOver,
@@ -132,152 +66,85 @@ function SegmentCard({
   sceneNumber: number;
   orientation: Orientation;
   takes: TakeCardData[];
-  seriesId: string;
   isSelected: boolean;
   isHighlighted: boolean;
-  isGenerating: boolean;
-  isArchivedView: boolean;
   isDragging: boolean;
   isDropTarget: boolean;
-  menuOpen: boolean;
-  onToggleMenu: () => void;
+  draggable: boolean;
   onSelect: () => void;
-  onArchive: () => void;
-  onRestore: () => void;
-  onDeleted: () => void;
   onDragStart: (sceneId: string, event: React.DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
   onCardDragOver: (sceneId: string, event: React.DragEvent<HTMLElement>) => void;
   onCardDrop: (sceneId: string, event: React.DragEvent<HTMLElement>) => void;
   cardRef?: (node: HTMLElement | null) => void;
 }) {
-  const menuRef = useRef<HTMLDivElement>(null);
   const representative = resolveRepresentativeTake(takes);
-  const readyCount = countReadyTakes(takes);
-  const isUngenerated = readyCount === 0 && !isGenerating;
-  const thumbWidth = orientation === "portrait" ? "w-[4.5rem]" : "w-[6.5rem]";
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        onToggleMenu();
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [menuOpen, onToggleMenu]);
+  const isGenerating = sceneHasPendingVideoTake(takes);
+  const lastTake = takes[takes.length - 1];
+  const status = isGenerating
+    ? { label: "Making…", className: "text-status-progress" }
+    : representative
+      ? { label: "Ready", className: "text-status-released" }
+      : lastTake?.status === "failed"
+        ? { label: "Failed", className: "text-accent" }
+        : { label: "Not made", className: "text-muted" };
 
   return (
     <article
       ref={cardRef}
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelected}
+      aria-label={`Shot ${sceneNumber}: ${scene.title}`}
+      title={draggable ? `${scene.title} (drag to reorder)` : scene.title}
+      draggable={draggable}
+      onDragStart={(event) => onDragStart(scene.id, event)}
+      onDragEnd={onDragEnd}
       onClick={onSelect}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onSelect();
+        }
+      }}
       onDragOver={(event) => onCardDragOver(scene.id, event)}
       onDrop={(event) => onCardDrop(scene.id, event)}
-      className={`studio-segment-card group w-[7.5rem] ${isSelected ? "studio-segment-card--active" : ""} ${
-        isHighlighted ? "studio-segment-card--new" : ""
-      } ${isUngenerated ? "studio-segment-card--ungenerated" : ""} ${
+      className={`studio-segment-card focus-ring flex w-44 items-center gap-2.5 p-1.5 ${
+        isSelected ? "studio-segment-card--active" : ""
+      } ${isHighlighted ? "studio-segment-card--new" : ""} ${
         isDragging ? "studio-segment-card--dragging" : ""
       } ${isDropTarget ? "studio-segment-card--drop-target" : ""}`}
     >
-      <div className={`relative mx-auto mt-2 ${thumbWidth} overflow-hidden rounded-sm border border-border/80 bg-background`}>
-        <div className={`${orientationAspectClass(orientation)} w-full`}>
-          {isGenerating ? (
-            <div className="relative flex h-full w-full flex-col items-center justify-center gap-1 bg-background">
-              <GeneratingPulse label="Generating…" compact />
-            </div>
-          ) : (
-            <SegmentThumbnail
-              url={representative?.assetUrl ?? null}
-              mediaType={representative?.media_type ?? null}
-              title={scene.title}
-            />
-          )}
-        </div>
-        <span
-          className={`absolute right-1 top-1 rounded px-1 py-px text-[9px] font-medium ${
-            readyCount === 0
-              ? "bg-background/90 text-muted"
-              : "bg-background/90 text-foreground"
-          }`}
-        >
-          {readyCount}
-        </span>
-        {!isArchivedView ? (
-          <div className="absolute left-0.5 top-0.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-            <span
-              draggable
-              onDragStart={(event) => onDragStart(scene.id, event)}
-              onDragEnd={onDragEnd}
-              onClick={(event) => event.stopPropagation()}
-              className="studio-segment-drag-handle studio-icon-btn !min-h-5 !min-w-5 !border-border/60 !bg-background/90"
-              aria-label={`Drag segment ${sceneNumber}`}
-              title="Drag to reorder or drop on Archive"
-            >
-              <GripVertical className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-            </span>
-            <DeleteConfirmButton
-              ariaLabel={`Delete segment ${scene.title}`}
-              className="!h-5 !w-5 !rounded !bg-background/90 !text-[11px] !ring-1 !ring-border/60 opacity-100"
-              fetchPreview={() =>
-                getSceneDeletePreviewAction(scene.id, scene.episode_id, seriesId)
-              }
-              onDelete={() => deleteSceneAction(scene.id, seriesId)}
-              onSuccess={onDeleted}
-            />
-          </div>
-        ) : null}
+      <div
+        className={`flex h-12 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-background ${
+          orientation === "portrait" ? "w-[1.6875rem]" : "w-16"
+        }`}
+      >
+        {!representative?.assetUrl ? (
+          <Clapperboard className={`${ICON_SM} text-muted/50`} strokeWidth={ICON_STROKE} aria-hidden />
+        ) : representative.media_type === "video" ? (
+          <video
+            src={representative.assetUrl}
+            muted
+            playsInline
+            preload="metadata"
+            className="pointer-events-none h-full w-full object-cover"
+          />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={representative.assetUrl}
+            alt=""
+            draggable={false}
+            className="h-full w-full object-cover"
+          />
+        )}
       </div>
-
-      <div className="relative px-2 pb-2 pt-1.5">
-        <p className="truncate font-mono text-[10px] text-muted">
-          {String(sceneNumber).padStart(2, "0")}
-          {scene.duration_seconds ? ` · ${scene.duration_seconds}s` : ""}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-foreground">
+          {sceneNumber}. {scene.title}
         </p>
-        <p className="line-clamp-2 text-[11px] leading-snug text-foreground">{scene.title}</p>
-
-        <div className="absolute right-1 top-0" ref={menuRef}>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleMenu();
-            }}
-            className="studio-icon-btn !min-h-6 !min-w-6 opacity-0 transition-opacity group-hover:opacity-100"
-            aria-label="Segment actions"
-          >
-            <MoreHorizontal className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-          </button>
-          {menuOpen ? (
-            <div className="absolute right-0 top-full z-30 mt-1 min-w-[8.5rem] rounded-md border border-border bg-surface-elevated py-1 shadow-lg">
-              {isArchivedView ? (
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-accent-muted/30"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onRestore();
-                  }}
-                >
-                  <RotateCcw className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-                  Restore
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-accent-muted/30"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onArchive();
-                  }}
-                >
-                  <Archive className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-                  Archive
-                </button>
-              )}
-            </div>
-          ) : null}
-        </div>
+        <p className={`mt-0.5 truncate text-xs ${status.className}`}>{status.label}</p>
       </div>
     </article>
   );
@@ -301,11 +168,9 @@ export const SceneRail = memo(function SceneRail({
   const [pending, startTransition] = useTransition();
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropBeforeId, setDropBeforeId] = useState<string | null>(null);
-  const [archiveDropActive, setArchiveDropActive] = useState(false);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [activeBucketId, setActiveBucketId] = useState<string>(episodeId);
   const [highlightSceneIds, setHighlightSceneIds] = useState<string[]>([]);
-  const [addToStoryboardOnly, setAddToStoryboardOnly] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const episodeBuckets = useMemo(() => buildEpisodeBuckets(episodes), [episodes]);
   // Depend on sceneIdsKey (primitive), NOT `scenes` array identity — every
@@ -448,28 +313,29 @@ export const SceneRail = memo(function SceneRail({
   }, [activeBucketId, showArchive, highlightSceneIds, bucketScenes.length]);
 
   function handleCreate(formData: FormData) {
-    if (addToStoryboardOnly) {
-      formData.set("actLabel", STORYBOARD_ONLY_LABEL);
-    }
+    // Only an episode view adds to an episode; other views keep the shot unassigned.
+    formData.set(
+      "actLabel",
+      currentBucket.type === "episode" ? currentBucket.label : STORYBOARD_ONLY_LABEL,
+    );
 
     startTransition(async () => {
       const targetEpisodeId =
-        showArchive || addToStoryboardOnly
-          ? episodeId
-          : currentBucket.type === "episode"
-            ? currentBucket.episodeId
-            : episodeId;
+        currentBucket.type === "episode" ? currentBucket.episodeId : episodeId;
 
       const result = await createSceneAction(targetEpisodeId, seriesId, formData);
-      if (result.error) alert(result.error);
-      else router.refresh();
+      if (result.error) {
+        alert(result.error);
+        return;
+      }
+      setAdding(false);
+      router.refresh();
     });
   }
 
   function clearDragState() {
     setDragId(null);
     setDropBeforeId(null);
-    setArchiveDropActive(false);
   }
 
   function readDraggedSceneId(event: React.DragEvent): string | null {
@@ -518,7 +384,6 @@ export const SceneRail = memo(function SceneRail({
     event.dataTransfer.setData("text/plain", sceneId);
     event.dataTransfer.effectAllowed = "move";
     setDragId(sceneId);
-    setOpenMenuId(null);
   }
 
   function handleStripDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -581,242 +446,105 @@ export const SceneRail = memo(function SceneRail({
     clearDragState();
   }
 
-  function handleArchiveDragOver(event: React.DragEvent<HTMLButtonElement>) {
-    if (!dragId || showArchive) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    setArchiveDropActive(true);
-  }
-
-  function handleArchiveDrop(event: React.DragEvent<HTMLButtonElement>) {
-    if (showArchive) return;
-    event.preventDefault();
-    const draggedId = readDraggedSceneId(event);
-    const scene = scenes.find((item) => item.id === draggedId);
-    clearDragState();
-    if (!draggedId || !scene || scene.status === "archived") return;
-
-    startTransition(async () => {
-      const result = await archiveSceneAction(draggedId, scene.episode_id, seriesId);
-      if (result.error) alert(result.error);
-      if (selectedSceneId === draggedId) {
-        onSelectScene("");
-      }
-      router.refresh();
-    });
-  }
+  const unassignedCount = scenesForBucket(scenes, storyboardBucket).length;
+  const currentEpisode = episodes.find((episode) => episode.id === episodeId);
+  const otherEpisodes = episodes.filter((episode) => episode.id !== episodeId);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="studio-section-label">Segments</p>
-        <div className="studio-segmented !p-0.5">
-          <button
-            type="button"
-            onClick={() => setShowArchive(false)}
-            className={`studio-segmented-item !min-h-7 !px-3 !py-1 !text-[10px] tracking-wide ${
-              !showArchive ? "studio-segmented-item--active studio-segmented-item--accent" : ""
-            }`}
-          >
-            Storyboard
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowArchive(true)}
-            onDragOver={handleArchiveDragOver}
-            onDragLeave={() => setArchiveDropActive(false)}
-            onDrop={handleArchiveDrop}
-            data-drop-id={ARCHIVE_DROP_ID}
-            className={`studio-segmented-item studio-archive-drop-target !min-h-7 !px-3 !py-1 !text-[10px] tracking-wide ${
-              showArchive ? "studio-segmented-item--active studio-segmented-item--accent" : ""
-            } ${archiveDropActive && !showArchive ? "studio-archive-drop-target--active" : ""}`}
-            title={showArchive ? undefined : "Drop a segment here to archive"}
-          >
-            <span className="inline-flex items-center gap-1">
-              <Archive className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-              Archive ({archivedScenes.length})
-            </span>
-            {archiveDropActive && !showArchive ? (
-              <span className="ml-1 text-[9px] normal-case">· drop</span>
-            ) : null}
-          </button>
-        </div>
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleCreate(new FormData(e.currentTarget));
+    <div className="space-y-2">
+      <select
+        aria-label="Which shots to show"
+        value={showArchive ? ARCHIVE_BUCKET_ID : activeBucketId}
+        onChange={(event) => {
+          const next = event.target.value;
+          setAdding(false);
+          setShowArchive(next === ARCHIVE_BUCKET_ID);
+          setActiveBucketId(next === ARCHIVE_BUCKET_ID ? episodeId : next);
         }}
-        className="flex flex-wrap items-center gap-2"
+        className="studio-select !min-h-8 !w-auto max-w-[45%] truncate !border-transparent !bg-transparent !py-1 !pl-0 !text-sm font-medium"
       >
-        <input
-          name="title"
-          required
-          placeholder="New segment title"
-          className="studio-input min-w-[8rem] flex-1 !min-h-8 !py-1.5 !text-sm"
-        />
-        {!showArchive && currentBucket.type === "storyboard-only" ? (
-          <input type="hidden" name="actLabel" value={STORYBOARD_ONLY_LABEL} />
-        ) : !showArchive && currentBucket.type === "episode" ? (
-          <input
-            type="hidden"
-            name="actLabel"
-            value={
-              episodes.find((episode) => episode.id === currentBucket.episodeId)
-                ? episodeBucketLabel(
-                    episodes.find((episode) => episode.id === currentBucket.episodeId)!.sort_order,
-                  )
-                : STORYBOARD_ONLY_LABEL
-            }
-          />
-        ) : (
-          <input type="hidden" name="actLabel" value={STORYBOARD_ONLY_LABEL} />
-        )}
-        <label className="flex items-center gap-1.5 text-[10px] text-muted">
-          <input
-            type="checkbox"
-            checked={addToStoryboardOnly}
-            onChange={(event) => setAddToStoryboardOnly(event.target.checked)}
-            className="rounded border-border"
-          />
-          Storyboard-only
-        </label>
-        <Button type="submit" disabled={pending} className="text-sm">
-          Add
-        </Button>
-      </form>
+        <option value={currentEpisode?.id ?? episodeId}>Shots in this episode</option>
+        <option value={STORYBOARD_ONLY_BUCKET_ID}>Unassigned shots ({unassignedCount})</option>
+        <option value={ARCHIVE_BUCKET_ID}>Archived shots ({archivedScenes.length})</option>
+        {otherEpisodes.length ? (
+          <optgroup label="Other episodes">
+            {otherEpisodes.map((episode) => (
+              <option key={episode.id} value={episode.id}>
+                {episode.title}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+      </select>
 
-      {!showArchive ? (
-        <div className="flex flex-wrap gap-1 border-b border-border pb-2">
-          {episodeBuckets.map((bucket) => (
-            <button
-              key={bucket.id}
-              type="button"
-              onClick={() => setActiveBucketId(bucket.id)}
-              className={`rounded-full px-3 py-1 text-[10px] tracking-wider ${
-                activeBucketId === bucket.id
-                  ? "bg-foreground text-background"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              {bucket.label.replace("_", " ")}
-            </button>
-          ))}
+      <div
+        ref={scrollRef}
+        className={`studio-timeline-scroll items-center ${dragId ? "studio-timeline-scroll--dragging" : ""}`}
+        onDragOver={handleStripDragOver}
+        onDrop={handleStripDrop}
+      >
+        {bucketScenes.map((scene, index) => (
+          <ShotCard
+            key={scene.id}
+            scene={scene}
+            sceneNumber={index + 1}
+            orientation={effectiveOrientation(scene.orientation, defaultOrientation)}
+            takes={takesByScene[scene.id] ?? []}
+            isSelected={selectedSceneId === scene.id}
+            isHighlighted={highlightSceneIds.includes(scene.id)}
+            isDragging={dragId === scene.id}
+            isDropTarget={dropBeforeId === scene.id}
+            draggable={!showArchive}
+            onSelect={() => onSelectScene(scene.id)}
+            onDragStart={handleDragStart}
+            onDragEnd={clearDragState}
+            onCardDragOver={handleCardDragOver}
+            onCardDrop={handleCardDrop}
+            cardRef={(node) => {
+              if (node) cardRefs.current.set(scene.id, node);
+              else cardRefs.current.delete(scene.id);
+            }}
+          />
+        ))}
+
+        {showArchive ? (
+          bucketScenes.length === 0 ? (
+            <p className="py-4 text-sm text-muted">No archived shots.</p>
+          ) : null
+        ) : adding ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleCreate(new FormData(event.currentTarget));
+            }}
+            className="flex shrink-0 items-center gap-2"
+          >
+            <input
+              name="title"
+              required
+              autoFocus
+              placeholder="Shot name"
+              aria-label="Shot name"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setAdding(false);
+              }}
+              className="studio-input !w-44"
+            />
+            <Button type="submit" disabled={pending}>
+              {pending ? "Adding…" : "Add"}
+            </Button>
+          </form>
+        ) : (
           <button
             type="button"
-            onClick={() => setActiveBucketId(STORYBOARD_ONLY_BUCKET_ID)}
-            className={`rounded-full px-3 py-1 text-[10px] tracking-wider ${
-              activeBucketId === STORYBOARD_ONLY_BUCKET_ID
-                ? "bg-foreground text-background"
-                : "text-muted hover:text-foreground"
-            }`}
+            onClick={() => setAdding(true)}
+            className="focus-ring flex h-[3.875rem] shrink-0 items-center gap-1.5 rounded-md border border-dashed border-border px-4 text-sm text-muted hover:text-foreground"
           >
-            Storyboard-only
+            <Plus className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
+            Add shot
           </button>
-        </div>
-      ) : null}
-
-      <section>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="studio-section-label">{currentBucket.label.replace("_", " ")}</h3>
-          <div className="flex items-center gap-3">
-            {bucketScenes.length > 0 ? (
-              <button
-                type="button"
-                onClick={scrollToEnd}
-                className="inline-flex items-center gap-0.5 text-[10px] tracking-wide text-muted transition-colors hover:text-accent"
-              >
-                Newest
-                <ChevronRight className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        {bucketScenes.length === 0 ? (
-          showArchive ? (
-            <EmptyState
-              variant="inline"
-              icon={Archive}
-              title="Archive is empty"
-              description="Drag segments here to park them without deleting."
-            />
-          ) : (
-            <EmptyState
-              variant="inline"
-              icon={Clapperboard}
-              title="No segments yet"
-              description="Ask the co-pilot to plan this episode, or add one manually above."
-            />
-          )
-        ) : (
-          <div
-            ref={scrollRef}
-            className={`studio-timeline-scroll ${dragId ? "studio-timeline-scroll--dragging" : ""}`}
-            onDragOver={handleStripDragOver}
-            onDrop={handleStripDrop}
-          >
-            {bucketScenes.map((scene) => {
-              const sceneTakes = takesByScene[scene.id] ?? [];
-              const sceneNumber = scene.position ?? scene.sort_order + 1;
-              const orientation = effectiveOrientation(scene.orientation, defaultOrientation);
-
-              return (
-                <SegmentCard
-                  key={scene.id}
-                  scene={scene}
-                  sceneNumber={sceneNumber}
-                  orientation={orientation}
-                  takes={sceneTakes}
-                  seriesId={seriesId}
-                  isSelected={selectedSceneId === scene.id}
-                  isHighlighted={highlightSceneIds.includes(scene.id)}
-                  isGenerating={sceneHasPendingVideoTake(sceneTakes)}
-                  isArchivedView={showArchive}
-                  isDragging={dragId === scene.id}
-                  isDropTarget={dropBeforeId === scene.id}
-                  menuOpen={openMenuId === scene.id}
-                  onToggleMenu={() =>
-                    setOpenMenuId((id) => (id === scene.id ? null : scene.id))
-                  }
-                  onSelect={() => onSelectScene(scene.id)}
-                  onArchive={() => {
-                    setOpenMenuId(null);
-                    startTransition(async () => {
-                      await archiveSceneAction(scene.id, scene.episode_id, seriesId);
-                      router.refresh();
-                    });
-                  }}
-                  onRestore={() => {
-                    setOpenMenuId(null);
-                    startTransition(async () => {
-                      await unarchiveSceneAction(scene.id, scene.episode_id, seriesId);
-                      setShowArchive(false);
-                      router.refresh();
-                    });
-                  }}
-                  onDeleted={() => {
-                    setOpenMenuId(null);
-                    if (selectedSceneId === scene.id) {
-                      onSelectScene("");
-                    }
-                    router.refresh();
-                  }}
-                  onDragStart={handleDragStart}
-                  onDragEnd={clearDragState}
-                  onCardDragOver={handleCardDragOver}
-                  onCardDrop={handleCardDrop}
-                  cardRef={(node) => {
-                    if (node) cardRefs.current.set(scene.id, node);
-                    else cardRefs.current.delete(scene.id);
-                  }}
-                />
-              );
-            })}
-          </div>
         )}
-      </section>
+      </div>
     </div>
   );
 });

@@ -65,11 +65,14 @@ export function EpisodeFilmExportButton({
         type="button"
         disabled={pending}
         onClick={() => void start()}
-        title="Join the starred takes into one film"
+        aria-label={pending ? "Making film" : "Make film"}
+        title="Join the takes marked “In the film” into one video"
         className={`${buttonClass} disabled:opacity-50`}
       >
         {compact ? <Clapperboard className={ICON_MD} strokeWidth={ICON_STROKE} aria-hidden /> : null}
-        {pending ? "Making film…" : compact ? "Film" : "Export starred takes film"}
+        <span className={compact ? "hidden sm:inline" : undefined}>
+          {pending ? "Making film…" : compact ? "Make film" : "Export starred takes film"}
+        </span>
       </button>
       {!pending && film.status === "ready" && film.downloadUrl ? (
         <a href={film.downloadUrl} target="_blank" rel="noreferrer" className={buttonClass}>

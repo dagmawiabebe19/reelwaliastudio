@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Clapperboard } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
   estimateEpisodeBatchAction,
   generateEpisodeBatchAction,
@@ -12,6 +12,7 @@ import { getMyCreditBalanceAction } from "@/app/(app)/credits/balance-action";
 import { Button } from "@/components/ui/Button";
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
+import { useCloseDetailsOnOutsideClick } from "@/hooks/useCloseDetailsOnOutsideClick";
 import { usePollWhilePending } from "@/hooks/usePollWhilePending";
 import type { TakeCardData } from "@/components/series/generation/TakesStrip";
 import { resolveSceneVideoModel, type VideoModelOption } from "@/lib/ai/video/catalog";
@@ -20,7 +21,7 @@ import { formatUsd } from "@/lib/credits/format";
 import type { SceneWithBindings } from "@/lib/storyboard/constants";
 import { isInFlightGenerationStatus } from "@/lib/generation/in-flight-status";
 
-type SegmentRowStatus = "idle" | "queued" | "generating" | "done" | "failed" | "skipped";
+type SegmentRowStatus = "idle" | "ready" | "remake" | "queued" | "generating" | "done" | "failed" | "skipped";
 
 type QueuedJob = {
   sceneId: string;
@@ -55,9 +56,11 @@ function segmentStatusForTake(take: TakeCardData | undefined): SegmentRowStatus 
 }
 
 const STATUS_LABELS: Record<SegmentRowStatus, string> = {
-  idle: "Not queued",
-  queued: "Queued",
-  generating: "Generating",
+  idle: "",
+  ready: "Will be made",
+  remake: "Has video, adds a take",
+  queued: "Waiting",
+  generating: "Making",
   done: "Done",
   failed: "Failed",
   skipped: "Skipped",
@@ -66,13 +69,21 @@ const STATUS_LABELS: Record<SegmentRowStatus, string> = {
 export function EpisodeBatchGenerationPanel({
   seriesId,
   episodeId,
-  scenes,
+  scenes: seriesScenes,
   takesByScene,
   videoModels,
   enableStatusPoll = true,
 }: EpisodeBatchGenerationPanelProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  // The studio loads every shot in the series; this button is only for this episode.
+  const scenes = useMemo(
+    () =>
+      seriesScenes.filter(
+        (scene) => scene.episode_id === episodeId && scene.status !== "archived",
+      ),
+    [seriesScenes, episodeId],
+  );
   const [quality, setQuality] = useState<GenerationQualityMode>("final");
   const [estimate, setEstimate] = useState<{
     totalEstimate: number;
@@ -91,6 +102,13 @@ export function EpisodeBatchGenerationPanel({
     available: number;
   } | null>(null);
   const [batchMessage, setBatchMessage] = useState<string | null>(null);
+
+  const detailsRef = useCloseDetailsOnOutsideClick();
+
+  // Open the details when there is something the button alone cannot explain.
+  useEffect(() => {
+    if ((insufficientCredits || batchMessage) && detailsRef.current) detailsRef.current.open = true;
+  }, [insufficientCredits, batchMessage, detailsRef]);
 
   const jobByScene = useMemo(
     () => new Map(queuedJobs.map((job) => [job.sceneId, job])),
@@ -118,7 +136,9 @@ export function EpisodeBatchGenerationPanel({
       } else if (job && trackedTake) {
         status = segmentStatusForTake(trackedTake);
       } else if (estimate?.readySceneIds.includes(scene.id)) {
-        status = "idle";
+        status = takes.some((take) => take.status === "ready" && take.media_type === "video")
+          ? "remake"
+          : "ready";
       }
 
       const displayTake = trackedTake ?? latestTake;
@@ -184,8 +204,12 @@ export function EpisodeBatchGenerationPanel({
   function handleGenerateEpisode() {
     if (!estimate || estimate.readyCount === 0) return;
 
+    const remakeCount = segmentRows.filter((row) => row.status === "remake").length;
+    const remakeWarning = remakeCount
+      ? `\n\n${remakeCount} already ${remakeCount === 1 ? "has" : "have"} a finished video. You will pay for another take. To avoid that, cancel and generate only the shots you need.`
+      : "";
     const confirmed = window.confirm(
-      `Generate video for ${estimate.readyCount} locked segment${estimate.readyCount === 1 ? "" : "s"}?\n\nThis costs about ${formatUsd(estimate.totalUsd)} (${estimate.totalEstimate} credits). You have ${availableCredits ?? estimate.availableCredits}.`,
+      `Make video for ${estimate.readyCount} shot${estimate.readyCount === 1 ? "" : "s"}?\n\nThis costs about ${formatUsd(estimate.totalUsd)} (${estimate.totalEstimate} credits). You have ${availableCredits ?? estimate.availableCredits}.${remakeWarning}`,
     );
     if (!confirmed) return;
 
@@ -204,7 +228,7 @@ export function EpisodeBatchGenerationPanel({
         const success = result as GenerateEpisodeBatchSuccess;
         const count = success.queuedCount ?? success.jobs.length;
         setQueuedJobs(success.jobs);
-        setBatchMessage(`Generating ${count} segment${count === 1 ? "" : "s"}. You can close this page; they will keep going.`);
+        setBatchMessage(`Started ${count} shot${count === 1 ? "" : "s"}. You can close this page.`);
       } else if ("error" in result) {
         if ("insufficientCredits" in result && result.insufficientCredits) {
           setInsufficientCredits(result.insufficientCredits);
@@ -224,103 +248,77 @@ export function EpisodeBatchGenerationPanel({
   if (!canMakeVideo || scenes.length === 0) return null;
 
   return (
-    <section className="studio-panel-calm mb-6 space-y-4 rounded-lg border border-border/80 bg-surface-elevated/50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Clapperboard className="size-4 text-accent" strokeWidth={1.75} aria-hidden />
-            <h3 className="studio-section-label">Generate episode</h3>
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Queue every fully locked segment at once. Segments with missing or generating references are skipped and reported.
-          </p>
-        </div>
-        <div className="studio-segmented">
-          {(["draft", "final"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setQuality(mode)}
-              className={`studio-segmented-item studio-segmented-item--accent capitalize ${
-                quality === mode ? "studio-segmented-item--active" : ""
-              }`}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {estimate ? (
-        <CreditCostHint
-          cost={estimate.totalEstimate}
-          available={availableCredits}
-          isAdmin={userIsAdmin}
-          label={`${estimate.readyCount} of ${estimate.segmentCount} locked segments · ${modelLabels} · about ${formatUsd(estimate.totalUsd)}`}
-        />
-      ) : null}
-
-      {insufficientCredits ? (
-        <InsufficientCreditsWall
-          needed={insufficientCredits.needed}
-          available={insufficientCredits.available}
-        />
-      ) : null}
-
-      <ul className="space-y-2">
-        {segmentRows.map((row) => (
-          <li
-            key={row.sceneId}
-            className="flex items-start justify-between gap-3 rounded-md border border-border/60 bg-background/30 px-3 py-2 text-sm"
-          >
-            <div className="min-w-0">
-              <p className="truncate font-medium text-foreground">{row.title}</p>
-              {row.skippedReason ? (
-                <p className="mt-0.5 text-xs text-muted">{row.skippedReason}</p>
-              ) : null}
-              {row.errorMessage ? (
-                <p className="mt-0.5 text-xs text-red-300">{row.errorMessage}</p>
-              ) : null}
-            </div>
-            <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
-                row.status === "done"
-                  ? "bg-emerald-500/10 text-emerald-300"
-                  : row.status === "failed"
-                    ? "bg-red-500/10 text-red-300"
-                    : row.status === "generating" || row.status === "queued"
-                      ? "bg-amber-500/10 text-amber-200"
-                      : row.status === "skipped"
-                        ? "bg-surface text-muted"
-                        : "bg-surface text-muted"
-              }`}
-            >
-              {STATUS_LABELS[row.status]}
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <Button
-        type="button"
-        onClick={handleGenerateEpisode}
-        disabled={pending || !canGenerate}
-        className="w-full"
-      >
+    <div className="flex items-center gap-1">
+      <Button type="button" onClick={handleGenerateEpisode} disabled={pending || !canGenerate}>
         {pending
-          ? "Starting episode batch…"
-          : estimate && estimate.readyCount > 0
-            ? `Generate episode (${estimate.readyCount} segments)`
-            : "Generate episode"}
+          ? "Starting…"
+          : hasPendingBatch
+            ? "Making shots…"
+            : estimate && estimate.readyCount > 0
+              ? `Generate all ${estimate.readyCount} · ${formatUsd(estimate.totalUsd)}`
+              : "Generate all"}
       </Button>
-
-      {batchMessage ? <p className="text-center text-xs text-status-progress">{batchMessage}</p> : null}
-
-      {estimate && estimate.readyCount === 0 ? (
-        <p className="text-center text-xs text-muted">
-          No segments are fully locked yet. Finish the co-pilot lock report before generating video.
-        </p>
-      ) : null}
-    </section>
+      <details ref={detailsRef} className="group relative">
+        <summary
+          className="focus-ring studio-icon-btn cursor-pointer list-none [&::-webkit-details-marker]:hidden"
+          aria-label="Generate all: details"
+        >
+          <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="absolute right-0 top-full z-30 mt-2 max-h-[60dvh] w-[min(20rem,calc(100vw-2rem))] space-y-3 overflow-y-auto rounded-lg border border-border bg-surface-elevated p-3 shadow-lg">
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <span className="text-muted">Quality</span>
+            <select
+              value={quality}
+              onChange={(e) => setQuality(e.target.value as GenerationQualityMode)}
+              className="studio-select !w-auto"
+            >
+              <option value="final">Final</option>
+              <option value="draft">Cheap test</option>
+            </select>
+          </label>
+          {estimate ? (
+            <CreditCostHint
+              cost={estimate.totalEstimate}
+              available={availableCredits}
+              isAdmin={userIsAdmin}
+              label={`${estimate.readyCount} of ${estimate.segmentCount} shots ready · ${modelLabels}`}
+            />
+          ) : null}
+          {insufficientCredits ? (
+            <InsufficientCreditsWall
+              needed={insufficientCredits.needed}
+              available={insufficientCredits.available}
+            />
+          ) : null}
+          {batchMessage ? <p className="text-xs text-status-progress">{batchMessage}</p> : null}
+          <ul className="divide-y divide-border">
+            {segmentRows.map((row) => (
+              <li key={row.sceneId} className="py-2 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate">{row.title}</span>
+                  <span
+                    className={`shrink-0 text-xs ${
+                      row.status === "done"
+                        ? "text-status-released"
+                        : row.status === "failed"
+                          ? "text-accent"
+                          : row.status === "generating" || row.status === "queued"
+                            ? "text-status-progress"
+                            : "text-muted"
+                    }`}
+                  >
+                    {STATUS_LABELS[row.status]}
+                  </span>
+                </div>
+                {row.skippedReason || row.errorMessage ? (
+                  <p className="mt-0.5 text-xs text-muted">{row.errorMessage ?? row.skippedReason}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import type { VideoModelOption } from "@/lib/ai/video/catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Clapperboard, MonitorPlay } from "lucide-react";
+import { Clapperboard } from "lucide-react";
 import { CopilotContextRegistrar } from "@/components/copilot/CopilotContextRegistrar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { OnboardingGuide } from "@/components/onboarding/OnboardingGuide";
@@ -10,7 +10,7 @@ import { GenerationPanel } from "@/components/series/generation/GenerationPanel"
 import { EpisodeBatchGenerationPanel } from "@/components/series/generation/EpisodeBatchGenerationPanel";
 import { TakesStrip, type TakeCardData } from "@/components/series/generation/TakesStrip";
 import { StudioIngredientsPanel } from "@/components/series/studio/StudioIngredientsPanel";
-import { SceneMetaControls } from "@/components/series/storyboard/SceneMetaControls";
+import { ShotHeader } from "@/components/series/storyboard/ShotHeader";
 import {
   ScenePromptEditor,
   type ScenePromptEditorHandle,
@@ -22,6 +22,7 @@ import type { MentionSheet } from "@/lib/production/types";
 import type { CharacterSheetCardData, IngredientCardData, ResolvedReference } from "@/lib/production/types";
 import type { Orientation, Episode } from "@/lib/db/types";
 import type { SceneWithBindings } from "@/lib/storyboard/constants";
+import { scenesForBucket } from "@/lib/storyboard/episode-buckets";
 import { effectiveOrientation } from "@/lib/storyboard/orientation";
 import { pollEpisodeTakesAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/studio-poll-actions";
 import { useStatusPoll } from "@/hooks/useStatusPoll";
@@ -103,11 +104,18 @@ export function StudioShell({
   showOnboardingSegments = false,
 }: StudioShellProps) {
   noteStudioRender("StudioShell");
-  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(scenes[0]?.id ?? null);
-  const [activeTakeIndex, setActiveTakeIndex] = useState(0);
+  // `scenes` holds every shot in the series, so start on one from this episode.
+  const defaultSceneId = useMemo(
+    () =>
+      scenesForBucket(scenes, { id: episodeId, type: "episode", episodeId, label: "" })[0]?.id ??
+      scenes.find((scene) => scene.episode_id === episodeId && scene.status !== "archived")?.id ??
+      null,
+    [scenes, episodeId],
+  );
+  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(defaultSceneId);
+  const [pickedTakeId, setPickedTakeId] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState("");
   const [takesByScene, setTakesByScene] = useState(takesBySceneProp);
-  const sceneContentRef = useRef<HTMLDivElement>(null);
   const promptEditorRef = useRef<ScenePromptEditorHandle>(null);
   const takesFingerprintRef = useRef(flattenTakeFingerprint(takesBySceneProp));
 
@@ -123,26 +131,23 @@ export function StudioShell({
     ? effectiveOrientation(selectedScene.orientation, defaultOrientation)
     : defaultOrientation;
   const sceneTakes = selectedScene ? (takesByScene[selectedScene.id] ?? []) : [];
-  const activeTake = sceneTakes[activeTakeIndex] ?? sceneTakes[sceneTakes.length - 1];
+  const activeTake = sceneTakes.find((take) => take.id === pickedTakeId) ?? sceneTakes[sceneTakes.length - 1] ?? null;
 
   const selectedPrompt = selectedScene?.prompt ?? "";
   useEffect(() => {
-    setActiveTakeIndex(0);
     setPromptDraft(selectedPrompt);
-    const panel = sceneContentRef.current;
-    if (panel) panel.scrollTop = 0;
   }, [selectedSceneId, selectedPrompt]);
 
+  // Show the newest take for a new shot, or when a take is added or removed.
   useEffect(() => {
-    if (!sceneIdsKey) {
-      setSelectedSceneId(null);
-      return;
+    setPickedTakeId(null);
+  }, [selectedSceneId, sceneTakes.length]);
+
+  useEffect(() => {
+    if (!selectedSceneId || !sceneIdsKey.split(",").includes(selectedSceneId)) {
+      setSelectedSceneId(defaultSceneId);
     }
-    const ids = sceneIdsKey.split(",");
-    if (!selectedSceneId || !ids.includes(selectedSceneId)) {
-      setSelectedSceneId(ids[0] ?? null);
-    }
-  }, [sceneIdsKey, selectedSceneId]);
+  }, [sceneIdsKey, selectedSceneId, defaultSceneId]);
 
   const takesInFlight = hasInFlightTakes(takesByScene);
 
@@ -247,120 +252,26 @@ export function StudioShell({
     ],
   );
 
+  const resolvedReferences = (selectedScene?.displayReferences ??
+    selectedScene?.resolved_references ??
+    []) as ResolvedReference[];
+
   return (
     <>
       <CopilotContextRegistrar registration={copilotRegistration} />
-      <div className="studio-editing-bay flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="grid h-full min-h-0 flex-1 grid-cols-1 xl:grid-cols-[minmax(0,7fr)_minmax(240px,5fr)]">
-        <main className="flex min-h-0 min-w-0 flex-col overflow-hidden border-b border-border xl:border-b-0">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
-            {showIngredients ? (
-              <div className="flex max-h-[38vh] min-h-0 w-full shrink-0 flex-col border-b border-border/80 md:max-h-none md:w-[min(100%,18rem)] md:border-b-0 md:border-r">
-                <StudioIngredientsPanel
-                  seriesId={seriesId}
-                  ingredients={libraryIngredients}
-                  costumesByCharacter={costumesByCharacter}
-                  sheetsByCharacter={sheetsByCharacter}
-                  mentionSheets={sheets}
-                  prompt={promptDraft}
-                  boundIngredientIds={
-                    selectedScene?.scene_ingredients.map((b) => b.ingredient_id) ?? []
-                  }
-                  boundSheetIds={
-                    (selectedScene?.scene_character_sheets ?? []).map(
-                      (b) => b.character_sheet_id,
-                    )
-                  }
-                  hasActiveScene={Boolean(selectedScene)}
-                  onInsertIngredient={(ingredient) =>
-                    promptEditorRef.current?.insertIngredient(ingredient)
-                  }
-                  onInsertSheet={(sheet) => promptEditorRef.current?.insertSheet(sheet)}
-                  onClose={onCloseIngredients}
-                />
-              </div>
-            ) : null}
-
-            <div
-              ref={sceneContentRef}
-              className="min-h-0 min-w-0 flex-1 space-y-8 overflow-y-auto overscroll-contain px-5 py-6"
-            >
-              {selectedScene ? (
-                <>
-                  <SceneMetaControls
-                    scene={selectedScene}
-                    seriesId={seriesId}
-                    episodeId={episodeId}
-                    defaultOrientation={defaultOrientation}
-                  />
-
-                  <ScenePromptEditor
-                    ref={promptEditorRef}
-                    sceneId={selectedScene.id}
-                    episodeId={episodeId}
-                    seriesId={seriesId}
-                    initialPrompt={selectedScene.prompt ?? ""}
-                    ingredients={ingredients}
-                    sheets={sheets}
-                    boundIngredientIds={selectedScene.scene_ingredients.map((b) => b.ingredient_id)}
-                    boundSheetIds={(selectedScene.scene_character_sheets ?? []).map(
-                      (b) => b.character_sheet_id,
-                    )}
-                    resolvedReferences={
-                      selectedScene.displayReferences ??
-                      ((selectedScene.resolved_references ?? []) as ResolvedReference[])
-                    }
-                    onPromptChange={setPromptDraft}
-                  />
-
-                  <TakesStrip
-                    sceneId={selectedScene.id}
-                    seriesId={seriesId}
-                    episodeId={episodeId}
-                    sceneTitle={selectedScene.title}
-                    orientation={sceneOrientation}
-                    takes={sceneTakes}
-                    layout="strip"
-                    activeIndex={activeTakeIndex}
-                    onActiveIndexChange={setActiveTakeIndex}
-                    enableStatusPoll={false}
-                  />
-                </>
-              ) : (
-                <div className="space-y-4">
-                  {showOnboardingSegments ? (
-                    <OnboardingGuide phase="studio-segments" />
-                  ) : null}
-                  <EmptyState
-                    variant="preview"
-                    icon={Clapperboard}
-                    title="Episode studio"
-                    description="Select a segment below to edit its shot and generate takes."
-                    className="min-h-[12rem]"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="shrink-0 border-t border-border/80 bg-surface/80 px-5 py-4 backdrop-blur-sm">
-            <SceneRail
-              seriesId={seriesId}
-              episodeId={episodeId}
-              episodes={episodes}
-              defaultOrientation={defaultOrientation}
-              scenes={scenes}
-              selectedSceneId={selectedSceneId}
-              onSelectScene={setSelectedSceneId}
-              takesByScene={takesByScene}
-            />
-          </div>
-        </main>
-
-        <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden xl:border-l xl:border-border/80">
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 py-6">
-            <p className="mb-4 studio-section-label">Output</p>
-
+      <div className="studio-editing-bay @container relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="relative z-20 shrink-0 border-b border-border px-4 pb-2 pt-3">
+          <SceneRail
+            seriesId={seriesId}
+            episodeId={episodeId}
+            episodes={episodes}
+            defaultOrientation={defaultOrientation}
+            scenes={scenes}
+            selectedSceneId={selectedSceneId}
+            onSelectScene={setSelectedSceneId}
+            takesByScene={takesByScene}
+          />
+          <div className="absolute right-4 top-2.5">
             <EpisodeBatchGenerationPanel
               seriesId={seriesId}
               episodeId={episodeId}
@@ -369,51 +280,105 @@ export function StudioShell({
               videoModels={videoModels}
               enableStatusPoll={false}
             />
-
-            {selectedScene ? (
-              <div className="min-w-0 space-y-6">
-                <TakesStrip
-                  sceneId={selectedScene.id}
-                  seriesId={seriesId}
-                  episodeId={episodeId}
-                  sceneTitle={selectedScene.title}
-                  orientation={sceneOrientation}
-                  takes={sceneTakes}
-                  layout="preview"
-                  activeIndex={activeTakeIndex}
-                  onActiveIndexChange={setActiveTakeIndex}
-                  enableStatusPoll={false}
-                />
-
-                <GenerationPanel
-                  sceneId={selectedScene.id}
-                  seriesId={seriesId}
-                  episodeId={episodeId}
-                  videoModels={videoModels}
-                  videoModelId={selectedScene.video_model}
-                  scenePrompt={selectedScene.prompt}
-                  shotIntent={selectedScene.shot_intent}
-                  audioMode={selectedScene.audio_mode}
-                  durationSeconds={selectedScene.duration_seconds}
-                  resolvedReferences={
-                    selectedScene.displayReferences ??
-                    ((selectedScene.resolved_references ?? []) as ResolvedReference[])
-                  }
-                />
-              </div>
-            ) : (
-              <EmptyState
-                variant="preview"
-                icon={MonitorPlay}
-                title="No segment selected"
-                description="Pick a segment from the timeline below to preview and generate."
-                className="min-h-[10rem]"
-              />
-            )}
           </div>
-        </aside>
+        </div>
+
+        {showIngredients ? (
+          <div className="absolute inset-y-0 left-0 z-30 flex w-[min(100%,20rem)] flex-col bg-surface shadow-2xl">
+            <StudioIngredientsPanel
+              seriesId={seriesId}
+              ingredients={libraryIngredients}
+              costumesByCharacter={costumesByCharacter}
+              sheetsByCharacter={sheetsByCharacter}
+              mentionSheets={sheets}
+              prompt={promptDraft}
+              boundIngredientIds={
+                selectedScene?.scene_ingredients.map((b) => b.ingredient_id) ?? []
+              }
+              boundSheetIds={
+                (selectedScene?.scene_character_sheets ?? []).map(
+                  (b) => b.character_sheet_id,
+                )
+              }
+              hasActiveScene={Boolean(selectedScene)}
+              onInsertIngredient={(ingredient) =>
+                promptEditorRef.current?.insertIngredient(ingredient)
+              }
+              onInsertSheet={(sheet) => promptEditorRef.current?.insertSheet(sheet)}
+              onClose={onCloseIngredients}
+            />
+          </div>
+        ) : null}
+
+        {selectedScene ? (
+          <div className="min-h-0 flex-1 overflow-y-auto @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)] @3xl:overflow-hidden">
+            <section
+              aria-label="Video"
+              className={`p-4 @3xl:h-auto @3xl:min-h-0 ${sceneTakes.length ? "h-[52dvh]" : "h-44"}`}
+            >
+              <TakesStrip
+                sceneId={selectedScene.id}
+                seriesId={seriesId}
+                episodeId={episodeId}
+                sceneTitle={selectedScene.title}
+                orientation={sceneOrientation}
+                takes={sceneTakes}
+                activeTake={activeTake}
+                onSelectTake={setPickedTakeId}
+              />
+            </section>
+
+            <section
+              key={selectedScene.id}
+              aria-label="Shot"
+              className="space-y-3 p-4 @3xl:min-h-0 @3xl:overflow-y-auto @3xl:border-l @3xl:border-border"
+            >
+              <ShotHeader
+                scene={selectedScene}
+                seriesId={seriesId}
+                onRemoved={() => setSelectedSceneId(null)}
+              />
+              <ScenePromptEditor
+                ref={promptEditorRef}
+                sceneId={selectedScene.id}
+                episodeId={episodeId}
+                seriesId={seriesId}
+                initialPrompt={selectedPrompt}
+                ingredients={ingredients}
+                sheets={sheets}
+                resolvedReferences={resolvedReferences}
+                onPromptChange={setPromptDraft}
+              />
+              <GenerationPanel
+                sceneId={selectedScene.id}
+                seriesId={seriesId}
+                episodeId={episodeId}
+                videoModels={videoModels}
+                videoModelId={selectedScene.video_model}
+                scenePrompt={selectedScene.prompt}
+                shotIntent={selectedScene.shot_intent}
+                audioMode={selectedScene.audio_mode}
+                durationSeconds={selectedScene.duration_seconds}
+                orientation={selectedScene.orientation}
+                defaultOrientation={defaultOrientation}
+                resolvedReferences={resolvedReferences}
+                onBeforeGenerate={async () => (await promptEditorRef.current?.save()) ?? true}
+              />
+            </section>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            {showOnboardingSegments ? <OnboardingGuide phase="studio-segments" /> : null}
+            <EmptyState
+              variant="inline"
+              icon={Clapperboard}
+              title="No shots yet"
+              description="Add a shot, or ask the co-pilot to plan this episode."
+              className="py-16"
+            />
+          </div>
+        )}
       </div>
-    </div>
     </>
   );
 }

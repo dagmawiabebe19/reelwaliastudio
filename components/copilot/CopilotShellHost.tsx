@@ -30,7 +30,8 @@ export function CopilotShellHost({ children, layout }: CopilotShellHostProps) {
         <div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">{inner}</div>
       )}
       {active && prefs.mode === "float" && !prefs.collapsed ? <DockableCopilotPanel /> : null}
-      {active ? <CopilotLauncherButton /> : null}
+      {/* The episode page has its own co-pilot button; a floating one would cover the controls. */}
+      {active && layout !== "episode-studio" ? <CopilotLauncherButton /> : null}
     </>
   );
 }

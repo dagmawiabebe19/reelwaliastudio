@@ -9,11 +9,14 @@ export function loadCopilotPanelPrefs(): CopilotPanelPrefs {
   if (typeof window === "undefined") return DEFAULT_COPILOT_PANEL_PREFS;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_COPILOT_PANEL_PREFS;
+    // On a small screen the panel would cover the page, so start with it closed.
+    const smallScreen = window.innerWidth < 1024;
+    if (!raw) return { ...DEFAULT_COPILOT_PANEL_PREFS, collapsed: smallScreen };
     const parsed = JSON.parse(raw) as Partial<CopilotPanelPrefs>;
     return {
       ...DEFAULT_COPILOT_PANEL_PREFS,
       ...parsed,
+      collapsed: smallScreen || (parsed.collapsed ?? DEFAULT_COPILOT_PANEL_PREFS.collapsed),
       width: clamp(parsed.width ?? DEFAULT_COPILOT_PANEL_PREFS.width, 300, 560),
     };
   } catch {

@@ -3,10 +3,12 @@
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import {
   generateTakesAction,
   setSceneVideoModelAction,
 } from "@/app/(app)/series/[id]/episodes/[episodeId]/generation-actions";
+import { updateSceneAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/actions";
 import { getMyCreditBalanceAction } from "@/app/(app)/credits/balance-action";
 import { Button } from "@/components/ui/Button";
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
@@ -23,7 +25,6 @@ import { formatUsd } from "@/lib/credits/format";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import {
   SEEDANCE_AUDIO_MODE_OPTIONS,
-  SEEDANCE_AUDIO_MODE_SUMMARY,
   type GenerationQualityMode,
   type SeedanceAudioMode,
   normalizeSeedanceAudioMode,
@@ -35,6 +36,7 @@ import {
   normalizeShotIntent,
   type ShotIntent,
 } from "@/lib/production/prompts";
+import type { Orientation } from "@/lib/db/types";
 import type { ResolvedReference } from "@/lib/production/types";
 
 const MAX_TAKES = 5;
@@ -51,6 +53,11 @@ interface GenerationPanelProps {
   audioMode?: string | null;
   durationSeconds?: number | null;
   resolvedReferences?: ResolvedReference[];
+  /** Saved on the shot; empty means the series default. */
+  orientation?: Orientation | null;
+  defaultOrientation: Orientation;
+  /** Saves unsaved shot text first. Generation stops if this returns false. */
+  onBeforeGenerate?: () => Promise<boolean>;
 }
 
 function formatReferenceLabel(ref: ResolvedReference): string {
@@ -72,18 +79,12 @@ function boundReferenceLabels(refs: ResolvedReference[]): string[] {
     .map(formatReferenceLabel);
 }
 
-function shotIntentSummary(intent: ShotIntent): string {
-  const label = SHOT_INTENT_LABELS[intent];
-  const short = label.split("(")[0]?.trim().toLowerCase() ?? intent.replace(/_/g, " ");
-  return short;
-}
-
-function FieldLabel({ children, hint }: { children: ReactNode; hint?: string }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="mb-1.5">
-      <label className="block studio-section-label">{children}</label>
-      {hint ? <p className="mt-0.5 text-[10px] text-muted">{hint}</p> : null}
-    </div>
+    <label className="block space-y-1">
+      <span className="block text-xs text-muted">{label}</span>
+      {children}
+    </label>
   );
 }
 
@@ -101,6 +102,9 @@ export function GenerationPanel({
   audioMode: segmentAudioMode = null,
   durationSeconds: segmentDurationSeconds = null,
   resolvedReferences = [],
+  orientation = null,
+  defaultOrientation,
+  onBeforeGenerate,
 }: GenerationPanelProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -115,7 +119,6 @@ export function GenerationPanel({
   const [duration, setDuration] = useState(() =>
     clampVideoDuration(resolveSceneVideoModel(videoModelId), segmentDurationSeconds),
   );
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [shotIntentOverride, setShotIntentOverride] = useState<ShotIntent | null>(null);
   const [audioModeOverride, setAudioModeOverride] = useState<SeedanceAudioMode | null>(null);
   const [startedMessage, setStartedMessage] = useState<string | null>(null);
@@ -153,16 +156,12 @@ export function GenerationPanel({
   );
   const canGenerate = configuredIds.has(model.id) && referenceLabels.length > 0;
 
+  // The parent remounts this panel for each shot, so only the saved length can change here.
   useEffect(() => {
-    setModelId(videoModelId);
-    setDuration(clampVideoDuration(resolveSceneVideoModel(videoModelId), segmentDurationSeconds));
-    setShotIntentOverride(null);
-    setAudioModeOverride(null);
-    setShowAdvanced(false);
-    setTakeCount(1);
-    // A model change is handled below and must not reset the other choices.
+    setDuration(clampVideoDuration(resolveSceneVideoModel(modelId), segmentDurationSeconds));
+    // A model change clamps the length itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneId, segmentDurationSeconds]);
+  }, [segmentDurationSeconds]);
 
   useEffect(() => {
     void getMyCreditBalanceAction().then((result) => {
@@ -194,12 +193,21 @@ export function GenerationPanel({
     });
   }
 
+  function saveShot(patch: Parameters<typeof updateSceneAction>[3]) {
+    startTransition(async () => {
+      const result = await updateSceneAction(sceneId, episodeId, seriesId, patch);
+      if (result.error) alert(result.error);
+      router.refresh();
+    });
+  }
+
   function handleGenerate() {
     if (!canGenerate) return;
 
     startTransition(async () => {
       setStartedMessage(null);
       setInsufficientCredits(null);
+      if (onBeforeGenerate && !(await onBeforeGenerate())) return;
       const result = await generateTakesAction({
         sceneId,
         seriesId,
@@ -208,8 +216,8 @@ export function GenerationPanel({
         modelId: model.id,
         durationSeconds: duration,
         takeCount,
-        shotIntentOverride: showAdvanced ? shotIntentOverride ?? resolvedShotIntent : undefined,
-        audioModeOverride: showAdvanced ? audioModeOverride ?? resolvedAudioMode : undefined,
+        shotIntentOverride: shotIntentOverride ?? undefined,
+        audioModeOverride: audioModeOverride ?? undefined,
       });
 
       if ("error" in result && result.error) {
@@ -219,10 +227,7 @@ export function GenerationPanel({
           alert(result.error);
         }
       } else {
-        const takeLabel = takeCount === 1 ? "take" : `${takeCount} takes`;
-        setStartedMessage(
-          `Generating ${takeLabel} from ${referenceLabels.length} reference${referenceLabels.length === 1 ? "" : "s"}. You can close this page; it will keep going.`,
-        );
+        setStartedMessage("Started. You can close this page.");
         const balance = await getMyCreditBalanceAction();
         if (balance.balance) {
           setAvailableCredits(balance.balance.available);
@@ -235,160 +240,134 @@ export function GenerationPanel({
     });
   }
 
+  const modelReady = configuredIds.has(model.id);
+
   return (
-    <div className="studio-panel-calm space-y-5">
-      <div className="space-y-1">
-        <span className="studio-segment-panel-badge">This segment</span>
-        <h3 className="studio-section-label mt-2">New take</h3>
-        <p className="text-[10px] leading-relaxed text-muted">
-          Video is made from the bound references and your shot prompt. Shot intent and audio are set
-          by the co-pilot.
-        </p>
-      </div>
-
-      <div className="rounded-md border border-border/60 bg-background/30 px-3 py-2.5">
-        <FieldLabel>Video model</FieldLabel>
-        <select
-          value={model.id}
-          onChange={(e) => handleModelChange(e.target.value)}
-          aria-label="Video model"
-          className={selectClass}
-        >
-          {VIDEO_MODELS.map((option) => {
-            const ready = configuredIds.has(option.id);
-            const rate = option.usdPerSecond[option.finalResolution] ?? 0;
-            return (
-              <option key={option.id} value={option.id} disabled={!ready}>
-                {option.label} · {formatUsd(rate)}/s{ready ? "" : " (not set up)"}
-              </option>
-            );
-          })}
-        </select>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">{model.bestFor}</p>
-        {model.accessNote ? (
-          <p className="mt-1 text-xs leading-relaxed text-amber-200">{model.accessNote}</p>
-        ) : null}
-        <p className="mt-2 text-xs leading-relaxed text-muted">
-          {referenceLabels.length
-            ? `References: ${referenceLabels.join(", ")}`
-            : "Bind a character sheet or location — mention them in the prompt to auto-bind."}
-        </p>
-        {referenceLabels.length > model.maxReferenceImages ? (
-          <p className="mt-1 text-xs text-amber-200">
-            {model.label} uses only the first {model.maxReferenceImages} references.
-          </p>
-        ) : null}
-        <p className="mt-2 text-xs text-muted">
-          Shot: {shotIntentSummary(resolvedShotIntent)} · Audio:{" "}
-          {SEEDANCE_AUDIO_MODE_SUMMARY[resolvedAudioMode]}
-        </p>
-      </div>
-
-      <div className="space-y-4 rounded-md border border-border/60 bg-background/30 p-3">
-        <div>
-          <FieldLabel hint="How many variations to generate this run.">Number of takes</FieldLabel>
-          <input
-            type="number"
-            min={1}
-            max={MAX_TAKES}
-            value={takeCount}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              if (!Number.isFinite(next)) return;
-              setTakeCount(Math.min(MAX_TAKES, Math.max(1, Math.round(next))));
-            }}
-            className={selectClass}
-          />
-        </div>
-
-        <div>
-          <FieldLabel hint="Draft is a cheap test; Final is what viewers see.">
-            Quality
-          </FieldLabel>
-          <div className="studio-segmented w-full">
-            {(["draft", "final"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setQuality(mode)}
-                className={`studio-segmented-item studio-segmented-item--accent capitalize ${
-                  quality === mode ? "studio-segmented-item--active" : ""
-                }`}
+    <div className="space-y-3">
+      <details className="group rounded-md border border-border">
+        <summary className="focus-ring flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 text-sm [&::-webkit-details-marker]:hidden">
+          <span className="truncate text-foreground-secondary">
+            {model.label} · {duration}s · {resolution}
+            {takeCount > 1 ? ` · ${takeCount} takes` : ""}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
+            Change
+            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" aria-hidden />
+          </span>
+        </summary>
+        <div className="grid grid-cols-2 gap-3 border-t border-border p-3">
+          <div className="col-span-2">
+            <Field label="Video model">
+              <select
+                value={model.id}
+                onChange={(e) => handleModelChange(e.target.value)}
+                className={selectClass}
               >
-                {mode}
-                <span className="mt-0.5 block text-[10px] normal-case text-muted">
-                  {resolveVideoResolution(model, mode)}
-                </span>
-              </button>
-            ))}
+                {VIDEO_MODELS.map((option) => {
+                  const ready = configuredIds.has(option.id);
+                  const rate = option.usdPerSecond[option.finalResolution] ?? 0;
+                  return (
+                    <option key={option.id} value={option.id} disabled={!ready}>
+                      {option.label} · {formatUsd(rate)}/s{ready ? "" : " (not set up)"}
+                    </option>
+                  );
+                })}
+              </select>
+            </Field>
           </div>
-        </div>
-
-        <div>
-          <FieldLabel hint={`${model.label} makes ${model.minSeconds}–${model.maxSeconds} second clips.`}>Duration</FieldLabel>
-          <div className="flex items-center gap-3">
-            <input
-              type="range"
-              min={model.minSeconds}
-              max={model.maxSeconds}
+          <Field label="Length">
+            <select
               value={duration}
-              onChange={(e) => setDuration(Number(e.target.value))}
-              aria-label="Duration in seconds"
-              className="w-full accent-accent"
-            />
-            <span className="w-10 shrink-0 text-right text-sm tabular-nums">{duration}s</span>
-          </div>
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setDuration(next);
+                saveShot({ duration_seconds: next });
+              }}
+              className={selectClass}
+            >
+              {Array.from({ length: model.maxSeconds - model.minSeconds + 1 }, (_, index) => {
+                const seconds = model.minSeconds + index;
+                return (
+                  <option key={seconds} value={seconds}>
+                    {seconds} seconds
+                  </option>
+                );
+              })}
+            </select>
+          </Field>
+          <Field label="Quality">
+            <select
+              value={quality}
+              onChange={(e) => setQuality(e.target.value as GenerationQualityMode)}
+              className={selectClass}
+            >
+              <option value="final">Final ({resolveVideoResolution(model, "final")})</option>
+              <option value="draft">Cheap test ({resolveVideoResolution(model, "draft")})</option>
+            </select>
+          </Field>
+          <Field label="Takes">
+            <select
+              value={takeCount}
+              onChange={(e) => setTakeCount(Number(e.target.value))}
+              className={selectClass}
+            >
+              {Array.from({ length: MAX_TAKES }, (_, index) => (
+                <option key={index + 1} value={index + 1}>
+                  {index + 1}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Shape">
+            <select
+              value={orientation ?? ""}
+              onChange={(e) =>
+                saveShot({ orientation: (e.target.value || null) as Orientation | null })
+              }
+              className={selectClass}
+            >
+              <option value="">
+                Series default ({defaultOrientation === "portrait" ? "9:16" : "16:9"})
+              </option>
+              <option value="portrait">Vertical 9:16</option>
+              <option value="landscape">Wide 16:9</option>
+            </select>
+          </Field>
+          <Field label="Sound">
+            <select
+              value={resolvedAudioMode}
+              onChange={(e) => setAudioModeOverride(e.target.value as SeedanceAudioMode)}
+              className={selectClass}
+            >
+              {SEEDANCE_AUDIO_MODE_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Shot type">
+            <select
+              value={resolvedShotIntent}
+              onChange={(e) => setShotIntentOverride(e.target.value as ShotIntent)}
+              className={selectClass}
+            >
+              {SHOT_INTENTS.map((intent) => (
+                <option key={intent} value={intent}>
+                  {SHOT_INTENT_LABELS[intent]}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
+      </details>
 
-        <details
-          className="rounded-md border border-border/40 bg-background/20 p-3"
-          open={showAdvanced}
-          onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}
-        >
-          <summary className="cursor-pointer text-xs text-muted">Advanced overrides</summary>
-          <div className="mt-3 space-y-3">
-            <div>
-              <FieldLabel>Shot intent</FieldLabel>
-              <select
-                value={shotIntentOverride ?? resolvedShotIntent}
-                onChange={(e) => setShotIntentOverride(e.target.value as ShotIntent)}
-                className={selectClass}
-              >
-                {SHOT_INTENTS.map((intent) => (
-                  <option key={intent} value={intent}>
-                    {SHOT_INTENT_LABELS[intent]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <FieldLabel>Audio mode</FieldLabel>
-              <select
-                value={audioModeOverride ?? resolvedAudioMode}
-                onChange={(e) => setAudioModeOverride(e.target.value as SeedanceAudioMode)}
-                className={selectClass}
-              >
-                {SEEDANCE_AUDIO_MODE_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </details>
-      </div>
-
-      <CreditCostHint
-        cost={estimatedCost}
-        available={availableCredits}
-        isAdmin={userIsAdmin}
-        label={
-          takeCount > 1
-            ? `${takeCount}× ${duration}s ${resolution} shots · about ${formatUsd(estimatedUsd)}`
-            : `This ${duration}s ${resolution} shot · about ${formatUsd(estimatedUsd)}`
-        }
-      />
+      {model.accessNote ? <p className="text-xs text-status-progress">{model.accessNote}</p> : null}
+      {referenceLabels.length > model.maxReferenceImages ? (
+        <p className="text-xs text-status-progress">
+          {model.label} uses only the first {model.maxReferenceImages} characters and places.
+        </p>
+      ) : null}
 
       {insufficientCredits ? (
         <InsufficientCreditsWall
@@ -403,18 +382,22 @@ export function GenerationPanel({
         disabled={pending || !canGenerate}
         className="w-full"
       >
-        {pending ? "Starting…" : takeCount > 1 ? `Generate ${takeCount} takes` : "Generate video"}
+        {pending ? "Working…" : `Generate · about ${formatUsd(estimatedUsd)}`}
       </Button>
 
-      {startedMessage ? (
-        <p className="text-center text-xs text-status-progress">{startedMessage}</p>
-      ) : null}
-
-      {!configuredIds.has(model.id) ? (
-        <p className="text-center text-xs text-muted">
-          {model.label} is not set up. Add {model.envKeys.join(" and ")}, or pick another model.
-        </p>
-      ) : null}
+      <div className="text-center" aria-live="polite">
+        {startedMessage ? (
+          <p className="text-xs text-status-progress">{startedMessage}</p>
+        ) : !modelReady ? (
+          <p className="text-xs text-muted">
+            {model.label} is not set up. Add {model.envKeys.join(" and ")}, or pick another model.
+          </p>
+        ) : !referenceLabels.length ? (
+          <p className="text-xs text-muted">Add a character or place first.</p>
+        ) : (
+          <CreditCostHint cost={estimatedCost} available={availableCredits} isAdmin={userIsAdmin} />
+        )}
+      </div>
     </div>
   );
 }
