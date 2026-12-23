@@ -29,18 +29,18 @@ export async function buildProductionLibraryData(input: {
   }
 
   const sheetsByCharacter: Record<string, CharacterSheetCardData[]> = {};
-  for (const sheet of input.sheets) {
-    const angleUrls: Record<string, string | null> = {};
-    for (const angle of sheet.angles) {
-      if (angle.assets) {
-        angleUrls[angle.angle_label] = await getSignedUrl(
-          angle.assets.bucket,
-          angle.assets.storage_path,
-        );
-      } else {
-        angleUrls[angle.angle_label] = null;
-      }
-    }
+  const anglesBySheet = await Promise.all(
+    input.sheets.map((sheet) =>
+      Promise.all(
+        sheet.angles.map(async (angle) => [
+          angle.angle_label,
+          angle.assets ? await getSignedUrl(angle.assets.bucket, angle.assets.storage_path) : null,
+        ]),
+      ),
+    ),
+  );
+  for (const [index, sheet] of input.sheets.entries()) {
+    const angleUrls: Record<string, string | null> = Object.fromEntries(anglesBySheet[index]);
 
     const card: CharacterSheetCardData = {
       id: sheet.id,

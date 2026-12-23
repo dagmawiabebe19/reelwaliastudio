@@ -65,19 +65,14 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   try {
     await safeSeriesLoad("auth", id, "", getActiveUserId);
 
-    const series = await safeSeriesLoad("series fetch", id, null, () => getSeries(id));
-    if (!series) notFound();
-
-    const ownsSeries = await safeSeriesLoad(
-      "ownership check",
-      id,
-      false,
-      async () => {
+    const [series, ownsSeries] = await Promise.all([
+      safeSeriesLoad("series fetch", id, null, () => getSeries(id)),
+      safeSeriesLoad("ownership check", id, false, async () => {
         await verifySeriesOwnership(id);
         return true;
-      },
-    );
-    if (!ownsSeries) notFound();
+      }),
+    ]);
+    if (!series || !ownsSeries) notFound();
 
     const [
       stats,
@@ -105,15 +100,12 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
       safeSeriesLoad("screenplay", id, null, () => queryScreenplayBySeries(id)),
     ]);
 
-    const chatMessages = chatSession
-      ? await safeSeriesLoad("chat history", id, [], () => listChatMessages(chatSession.id))
-      : [];
-
-    const keyArtUrl = await safeSeriesLoad("key art", id, null, () =>
-      resolveSeriesKeyArtUrl(series.thumbnail_asset_id),
-    );
-
-    const ingredientsWithUrls = await safeSeriesLoad(
+    const [chatMessages, keyArtUrl, ingredientsWithUrls] = await Promise.all([
+      chatSession
+        ? safeSeriesLoad("chat history", id, [], () => listChatMessages(chatSession.id))
+        : [],
+      safeSeriesLoad("key art", id, null, () => resolveSeriesKeyArtUrl(series.thumbnail_asset_id)),
+      safeSeriesLoad(
       "ingredient URLs",
       id,
       ingredientsRaw.map((i) => ({ ...i, assetUrl: null as string | null })),
@@ -124,7 +116,8 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
             assets: i.assets,
           })),
         ),
-    );
+      ),
+    ]);
 
     const { costumesByCharacter, sheetsByCharacter } = await safeSeriesLoad(
       "production library",

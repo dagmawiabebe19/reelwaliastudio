@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { isDevAuthBypassActive } from "@/lib/auth/bypass";
 import { createClient } from "@/lib/supabase/server";
@@ -17,8 +18,11 @@ function devBypassUser(): SessionUser {
   return { id, email: `dev:${id}` };
 }
 
-/** Authenticated user from Supabase session, or dev bypass user in local dev only. */
-export async function getSessionUser(): Promise<SessionUser | null> {
+/**
+ * Authenticated user from Supabase session, or dev bypass user in local dev only.
+ * Checked once per page view, however many queries ask.
+ */
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   if (isDevAuthBypassActive()) {
     return devBypassUser();
   }
@@ -34,7 +38,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   }
 
   return { id: user.id, email: user.email ?? null };
-}
+});
 
 /** Server guard — redirects to /login when there is no authenticated user. */
 export async function requireUser(): Promise<SessionUser> {

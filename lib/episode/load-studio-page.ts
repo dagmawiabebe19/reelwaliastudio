@@ -13,6 +13,7 @@ import { buildMentionSheets, buildProductionLibraryData } from "@/lib/production
 import { buildDisplayReferences } from "@/lib/production/enrich-scene-references";
 import { resolveAssetUrl, resolveAssetUrls } from "@/lib/storage/resolve-urls";
 import type { SceneWithBindings } from "@/lib/storyboard/constants";
+import { isStoryboardOnlyScene } from "@/lib/storyboard/episode-buckets";
 
 function logLoadWarning(label: string, error: unknown, context?: Record<string, unknown>): void {
   console.error(`[episode-studio] ${label}`, {
@@ -108,22 +109,24 @@ export async function loadEpisodeStudioPageData(input: {
     generationError: item.generation_error,
   }));
 
-  const takes = await safe(
-    "listTakesForScenes",
-    () => listTakesForScenes(scenes.map((s) => s.id)),
-    [],
-    { seriesId, episodeId },
-  );
+  // Other episodes' shots are never on this screen, so don't fetch their clips.
+  const onScreen = (scene: SceneWithBindings) =>
+    scene.episode_id === episodeId || scene.status === "archived" || isStoryboardOnlyScene(scene);
 
-  const chatMessages = chatSession.id
-    ? await safe("listChatMessages", () => listChatMessages(chatSession.id), [], {
-        sessionId: chatSession.id,
-      })
-    : [];
-
-  const audioLines = await safe("resolveAudioLineUrls", () => resolveAssetUrls(audioLinesRaw), [], {
-    episodeId,
-  });
+  const [takes, chatMessages, audioLines] = await Promise.all([
+    safe(
+      "listTakesForScenes",
+      () => listTakesForScenes(scenes.filter(onScreen).map((s) => s.id)),
+      [],
+      { seriesId, episodeId },
+    ),
+    chatSession.id
+      ? safe("listChatMessages", () => listChatMessages(chatSession.id), [], {
+          sessionId: chatSession.id,
+        })
+      : [],
+    safe("resolveAudioLineUrls", () => resolveAssetUrls(audioLinesRaw), [], { episodeId }),
+  ]);
 
   const mentionIngredients = ingredients.map((i) => ({
     id: i.id,
@@ -151,42 +154,34 @@ export async function loadEpisodeStudioPageData(input: {
     takesByScene[take.scene_id].push(take);
   }
 
-  const takesEnriched: Record<string, EpisodeStudioTakeCard[]> = {};
-  for (const [sceneId, sceneTakes] of Object.entries(takesByScene)) {
-    takesEnriched[sceneId] = [];
-    for (const take of sceneTakes) {
-      try {
-        takesEnriched[sceneId].push({
-          id: take.id,
-          take_number: take.take_number,
-          media_type: take.media_type,
-          starred: take.starred,
-          status: take.status,
-          error_message: take.error_message,
-          assetUrl: await resolveAssetUrl(take.assets),
-          model: take.model,
-          has_audio: take.has_audio ?? false,
-        });
-      } catch (error) {
-        logLoadWarning("enrichTake", error, { takeId: take.id, sceneId });
-        takesEnriched[sceneId].push({
-          id: take.id,
-          take_number: take.take_number,
-          media_type: take.media_type,
-          starred: take.starred,
-          status: take.status,
-          error_message: take.error_message,
-          assetUrl: null,
-          model: take.model,
-          has_audio: take.has_audio ?? false,
-        });
-      }
-    }
-  }
+  const takesEnriched: Record<string, EpisodeStudioTakeCard[]> = Object.fromEntries(
+    await Promise.all(
+      Object.entries(takesByScene).map(async ([sceneId, sceneTakes]) => [
+        sceneId,
+        await Promise.all(
+          sceneTakes.map(async (take) => ({
+            id: take.id,
+            take_number: take.take_number,
+            media_type: take.media_type,
+            starred: take.starred,
+            status: take.status,
+            error_message: take.error_message,
+            assetUrl: await safe("enrichTake", () => resolveAssetUrl(take.assets), null, {
+              takeId: take.id,
+              sceneId,
+            }),
+            model: take.model,
+            has_audio: take.has_audio ?? false,
+          })),
+        ),
+      ]),
+    ),
+  );
 
   const ingredientsById = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]));
   const scenesWithDisplayRefs = await Promise.all(
     scenes.map(async (scene) => {
+      if (!onScreen(scene)) return { ...scene, displayReferences: [] };
       try {
         return {
           ...scene,
