@@ -30,7 +30,6 @@ import {
   addSheetAngle,
   clearSheetAngles,
   getCharacterSheet,
-  updateCharacterSheetFalSafe,
   updateCharacterSheetStatus,
 } from "@/lib/db/character-sheets";
 import { getIngredientRefUrl } from "@/lib/ai/generation/ingredient-generation";
@@ -210,9 +209,6 @@ async function runSheetGenerationCore(
 
   if (anglesToGenerate.length === 0) {
     await updateCharacterSheetStatus(sheetId, "ready", null);
-    if (options?.markFalSafeStyled) {
-      await updateCharacterSheetFalSafe(sheetId, true);
-    }
     return { status: "ready", credits: 0 };
   }
 
@@ -272,9 +268,6 @@ async function runSheetGenerationCore(
   }
 
   await updateCharacterSheetStatus(sheetId, "ready", null);
-  if (options?.markFalSafeStyled) {
-    await updateCharacterSheetFalSafe(sheetId, true);
-  }
   return { status: "ready", credits: estimateSheetCredits(made) };
 }
 

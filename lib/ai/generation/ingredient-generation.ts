@@ -14,7 +14,7 @@ import {
 import { withImageRetries } from "@/lib/ai/generation/image-retry";
 import { defaultAspectRatioForIngredients } from "@/lib/production/prompts";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
-import { createAsset } from "@/lib/db/assets";
+import { createAsset, findUnattachedPicture } from "@/lib/db/assets";
 import { getIngredient, updateIngredient } from "@/lib/db/ingredients";
 import type { GenerationProgressCallback } from "@/lib/generation/progress";
 
@@ -28,6 +28,16 @@ async function runIngredientImageCore(input: {
   ownerId?: string;
   markFalSafeStyled?: boolean;
 }): Promise<{ status: "ready" }> {
+  // A picture that was made but never attached is already paid for, so use it.
+  const paid = await findUnattachedPicture(input.ingredientId, input.prompt);
+  if (paid) {
+    await updateIngredient(input.ingredientId, {
+      primary_asset_id: paid,
+      generation_status: "ready",
+      generation_error: null,
+    });
+    return { status: "ready" };
+  }
   input.onProgress?.("Rendering image…", 1, 1);
 
   const result = await withImageRetries(
@@ -75,7 +85,6 @@ async function runIngredientImageCore(input: {
     primary_asset_id: asset.id,
     generation_status: "ready",
     generation_error: null,
-    ...(input.markFalSafeStyled ? { fal_safe_styled: true } : {}),
   });
 
   return { status: "ready" };

@@ -62,3 +62,21 @@ export function buildGeneratedAssetPath(
 ): string {
   return `${ownerId}/generated/${sceneId}/${uuid}.${ext}`;
 }
+
+/** The newest picture made for this item with the same words, when saving failed before it was attached. */
+export async function findUnattachedPicture(ingredientId: string, prompt: string): Promise<string | null> {
+  const db = await getDbClient();
+  const [item, newest] = await Promise.all([
+    db.from("ingredients").select("primary_asset_id").eq("id", ingredientId).maybeSingle(),
+    db
+      .from("assets")
+      .select("id, prompt")
+      .like("storage_path", `%/generated/${ingredientId}/%`)
+      .gte("created_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString())
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (item.error || newest.error || !newest.data) return null;
+  return newest.data.id !== item.data?.primary_asset_id && newest.data.prompt === prompt ? newest.data.id : null;
+}
