@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/getUser";
 import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import { listIngredientsBySeries, verifySeriesOwnership } from "@/lib/db/ingredients";
 import { getSeries } from "@/lib/db/series";
+import { savedScriptChars } from "@/lib/episode-plan/saved-script";
 import { toBible } from "@/lib/episode-plan/series";
 import { isUuid } from "@/lib/validation/uuid";
 
@@ -13,10 +14,11 @@ export const maxDuration = 300;
 
 async function loadShow(id: string) {
   if (!isUuid(id)) notFound();
-  const [series, items] = await Promise.all([
+  const [series, items, , scriptChars] = await Promise.all([
     getSeries(id),
     listIngredientsBySeries(id),
     verifySeriesOwnership(id),
+    savedScriptChars(id),
   ]).catch(() => notFound());
   if (!series) notFound();
   return {
@@ -26,6 +28,7 @@ async function loadShow(id: string) {
     people: items.filter((item) => item.kind === "character").map((item) => item.name),
     places: items.filter((item) => item.kind === "location").map((item) => item.name),
     bible: toBible(series.bible),
+    scriptChars,
   };
 }
 

@@ -50,11 +50,13 @@ export function EpisodesSection({
 }: EpisodesSectionProps) {
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
+  const [showAllPlanned, setShowAllPlanned] = useState(false);
   const [pending, startTransition] = useTransition();
   const episodes = showArchived ? archivedEpisodes : activeEpisodes;
 
   const made = activeEpisodes.length + archivedEpisodes.length;
-  const upcoming = outline.map((episode, i) => ({ ...episode, number: i + 1 })).slice(made);
+  const planned = outline.map((episode, i) => ({ ...episode, number: i + 1 })).slice(made);
+  const upcoming = showAllPlanned ? planned : planned.slice(0, 3);
 
   function createBlank() {
     const formData = new FormData();
@@ -147,6 +149,15 @@ export function EpisodesSection({
               </li>
             ))}
           </ol>
+          {planned.length > 3 ? (
+            <button
+              type="button"
+              onClick={() => setShowAllPlanned(!showAllPlanned)}
+              className="focus-ring mt-2 rounded text-sm text-muted underline underline-offset-4 hover:text-foreground"
+            >
+              {showAllPlanned ? "Show fewer" : `Show all ${planned.length} planned episodes`}
+            </button>
+          ) : null}
         </section>
       ) : null}
       <div className="flex flex-wrap gap-4 text-sm text-muted">

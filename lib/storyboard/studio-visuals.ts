@@ -17,7 +17,10 @@ export function resolveRepresentativeTake(takes: TakeCardData[]): TakeCardData |
 }
 
 export function sceneHasPendingVideoTake(takes: TakeCardData[]): boolean {
-  return takes.some((take) => take.media_type === "video" && take.status === "pending");
+  // Oldest first. An old take that got stuck doesn't count once a newer one is ready.
+  const videos = takes.filter((take) => take.media_type === "video");
+  const newer = videos.slice(videos.findLastIndex((take) => take.status === "ready") + 1);
+  return newer.some((take) => take.status === "pending");
 }
 
 export function countReadyTakes(takes: TakeCardData[]): number {

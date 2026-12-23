@@ -13,7 +13,6 @@ import {
   readDraft,
   saveDraft,
   takeStart,
-  WRITING_PRICE,
   type Draft,
 } from "@/lib/episode-plan/draft";
 import {
@@ -25,7 +24,9 @@ import {
   type Beat,
   type EpisodePlan,
 } from "@/lib/episode-plan/plan";
+import { writingPrice } from "@/lib/episode-plan/screenplay";
 import type { SeriesBible } from "@/lib/episode-plan/series";
+import { canWrite, StoryFields } from "@/components/new/StoryFields";
 
 export type StoryShow = {
   id: string;
@@ -34,6 +35,8 @@ export type StoryShow = {
   people: string[];
   places: string[];
   bible: SeriesBible;
+  /** Length of the show's saved screenplay, for the price. */
+  scriptChars: number;
 };
 
 const field = "studio-input";
@@ -91,10 +94,14 @@ export function NewStory({
     items.map((item, i) => (i === index ? { ...item, ...patch } : item));
 
   /** The story editor's pass. The plan is kept even if this fails. */
-  async function check(source: string, current: EpisodePlan) {
+  async function check(from: Draft, current: EpisodePlan) {
     setBusy("checking");
     try {
-      const result = await reviewPlanAction({ seriesId: showId, film, source, plan: current });
+      const result = await reviewPlanAction({ seriesId: showId, film,
+        source: from.source,
+        script: from.script?.text ?? "",
+        plan: current,
+      });
       if ("plan" in result && result.plan) change({ plan: result.plan, fixes: result.fixes });
       else setError(("error" in result && result.error) || "The story check could not run.");
     } catch {
@@ -111,6 +118,8 @@ export function NewStory({
         seriesId: showId,
         film: show?.film ?? from.film,
         source: from.source,
+        title: from.showTitle.trim(),
+        script: from.script?.text ?? "",
       });
       if ("plan" in result && result.plan) {
         change({
@@ -118,7 +127,7 @@ export function NewStory({
           fixes: null,
           showTitle: from.showTitle.trim() || result.plan.showTitle || result.plan.title,
         });
-        await check(from.source, result.plan);
+        await check(from, result.plan);
         return;
       }
       setError(("error" in result && result.error) || "The story could not be written.");
@@ -136,6 +145,7 @@ export function NewStory({
         seriesId: showId,
         showTitle: draft.showTitle,
         film: draft.film,
+        script: draft.script && { name: draft.script.name, text: draft.script.text },
         plan,
       });
       if ("url" in result && result.url) {
@@ -174,52 +184,42 @@ export function NewStory({
           </h1>
           <p className="mt-1 text-sm text-muted">
             {show
-              ? "Say what happens. The cast, look and music stay the same."
-              : "Tell your idea or paste a script. The Studio keeps your story and turns it into a series with a strong hook, rising tension and a cliffhanger."}
+              ? show.scriptChars
+                ? "Written from your screenplay. The cast, look and music stay the same."
+                : "Say what happens. The cast, look and music stay the same."
+              : "Tell your idea, paste a script or upload a screenplay. The Studio keeps your story and turns it into a series with a strong hook, rising tension and a cliffhanger."}
           </p>
         </header>
-        <Field label="Your idea or script">
-          <textarea
-            className={`${field} !min-h-56 resize-y`}
-            value={draft.source}
-            placeholder="Example: Sara finds her sister's ring in her husband's car the night before the wedding."
-            onChange={(event) => change({ source: event.target.value })}
-          />
-        </Field>
-        {!show ? (
-          <details className="text-sm text-muted">
-            <summary className="focus-ring inline-block cursor-pointer rounded underline underline-offset-4 hover:text-foreground">
-              Name and shape (optional)
-            </summary>
-            <div className="mt-3 grid gap-4 sm:grid-cols-2">
-              <Field label="Series name">
-                <input
-                  className={field}
-                  value={draft.showTitle}
-                  maxLength={120}
-                  placeholder="Leave empty and one is suggested"
-                  onChange={(event) => change({ showTitle: event.target.value })}
-                />
-              </Field>
-              <Field label="Shape">
-                <select
-                  className="studio-select"
-                  value={draft.film ? "film" : "series"}
-                  onChange={(event) => change({ film: event.target.value === "film" })}
-                >
-                  <option value="series">Vertical series (9:16)</option>
-                  <option value="film">Wide film (16:9)</option>
-                </select>
-              </Field>
-            </div>
-          </details>
-        ) : null}
+        {show ? (
+          <Field label="What happens">
+            <textarea
+              className={`${field} !min-h-56 resize-y`}
+              value={draft.source}
+              placeholder="Example: Sara finds her sister's ring in her husband's car the night before the wedding."
+              onChange={(event) => change({ source: event.target.value })}
+            />
+          </Field>
+        ) : (
+          <>
+            <StoryFields value={draft} onChange={change} tall />
+            <Field label="Shape">
+              <select
+                className="studio-select"
+                value={draft.film ? "film" : "series"}
+                onChange={(event) => change({ film: event.target.value === "film" })}
+              >
+                <option value="series">Vertical series (9:16)</option>
+                <option value="film">Wide film (16:9)</option>
+              </select>
+            </Field>
+          </>
+        )}
         {problem}
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={draft.source.trim().length < 20}>
+          <Button type="submit" disabled={!canWrite(draft)}>
             {show ? "Write this episode" : "Build my series"}
           </Button>
-          <p className="text-sm text-muted">{WRITING_PRICE}</p>
+          <p className="text-sm text-muted">{writingPrice(show ? show.scriptChars : (draft.script?.text.length ?? 0))}</p>
         </div>
       </form>
     );
@@ -261,7 +261,7 @@ export function NewStory({
         fixes={draft.fixes}
         onCheck={() => {
           setError(null);
-          void check(draft.source, plan);
+          void check(draft, plan);
         }}
       />
 

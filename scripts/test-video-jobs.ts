@@ -36,6 +36,7 @@ import {
   spokenWords,
   storyProblems,
 } from "@/lib/episode-plan/plan";
+import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
 import { inspectArgs, loudnessArgs, readInspection, readLoudness } from "@/lib/film/ffmpeg-args";
@@ -608,6 +609,18 @@ test("the story editor changes only the shots it names and can't add people", ()
   assert.equal(fixed.fixes.length, 1);
   assert.deepEqual(applyReview(plan, { fixes: ["Nothing"], shots: [] }, known), { plan, fixes: [] });
   assert.deepEqual(applyReview(plan, null, known).plan, plan);
+});
+
+test("a screenplay is cleaned, and scans and huge files are refused", () => {
+  const page = "INT. GARAGE - NIGHT\n\nSara opens the glovebox and finds the ring.\n\nSARA\nWhose is this?\n";
+  const script = joinPages("The Ring.pdf", [page + "1.\n", page + "2.\n"]);
+  assert.equal(script.pages, 2);
+  assert.match(script.text, /^INT\. GARAGE/);
+  assert.doesNotMatch(script.text, /^\d+\.$/m);
+  assert.throws(() => joinPages("scan.pdf", ["", " ", ""]), /scan/);
+  assert.throws(() => joinPages("long.pdf", ["word ".repeat(70_000)]), /too long/);
+  assert.match(writingPrice(0), /20 to 50 cents/);
+  assert.match(writingPrice(180_000), /\$0\.6\d to \$1\.0\d/);
 });
 
 test("a weak clip is made again once, within the approved amount", () => {

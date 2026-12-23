@@ -8,27 +8,39 @@ import { createEpisode } from "@/lib/db/episodes";
 import { createIngredient, listIngredientsBySeries, verifySeriesOwnership } from "@/lib/db/ingredients";
 import { createProject, listProjects } from "@/lib/db/projects";
 import { createScenesBatch } from "@/lib/db/scenes";
+import { createScreenplay } from "@/lib/db/screenplays";
 import { createSeries, getSeries, slugifyTitle, updateSeries } from "@/lib/db/series";
 import { makeMissingPictures } from "@/lib/episode-plan/pictures";
 import { finishPrompt, joinVoice, newOnes, normalizePlan, splitVoice } from "@/lib/episode-plan/plan";
 import { toBible } from "@/lib/episode-plan/series";
-import { MAX_SCRIPT_CHARS, reviewEpisodePlan, writeEpisodePlan } from "@/lib/episode-plan/write";
+import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
+import { storeScript } from "@/lib/episode-plan/saved-script";
+import { reviewEpisodePlan, writeEpisodePlan } from "@/lib/episode-plan/write";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { runScreenplayParse } from "@/lib/screenplay/parse-job";
 import { resolveActLabelForEpisode } from "@/lib/storyboard/episode-buckets";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { parseUuid } from "@/lib/validation/uuid";
 
 export async function writePlanAction(input: {
   seriesId: string | null;
   film: boolean;
   source: string;
+  title: string;
+  /** The uploaded screenplay's words. A show that exists uses its saved one. */
+  script: string;
 }) {
   try {
     const userId = await getActiveUserId();
     const source = String(input.source ?? "").trim();
-    if (source.length < 20) return { error: "Write at least a sentence or two about your story." };
-    if (source.length > MAX_SCRIPT_CHARS) {
-      return { error: "This is too long for one episode. Paste one episode at a time." };
+    const script = String(input.script ?? "").trim();
+    if (!script && source.length < 20) return { error: "Write at least a sentence or two about your story." };
+    if (source.length > MAX_SOURCE_CHARS) {
+      return { error: "This is too long for one episode. Paste one episode at a time, or upload the PDF." };
+    }
+    if (script.length > MAX_SCREENPLAY_CHARS) {
+      return { error: "This script is too long. Split it into parts of about 150 pages." };
     }
     if (input.seriesId) {
       parseUuid(input.seriesId, "seriesId");
@@ -40,6 +52,8 @@ export async function writePlanAction(input: {
     return await writeEpisodePlan({
       userId,
       source,
+      title: String(input.title ?? "").trim().slice(0, 120),
+      script,
       seriesId: input.seriesId,
       film: Boolean(input.film),
     });
@@ -53,6 +67,7 @@ export async function reviewPlanAction(input: {
   seriesId: string | null;
   film: boolean;
   source: string;
+  script: string;
   plan: unknown;
 }) {
   try {
@@ -66,7 +81,8 @@ export async function reviewPlanAction(input: {
     }
     return await reviewEpisodePlan({
       userId,
-      source: String(input.source ?? "").slice(0, MAX_SCRIPT_CHARS),
+      source: String(input.source ?? "").slice(0, MAX_SOURCE_CHARS),
+      script: String(input.script ?? "").trim().slice(0, MAX_SCREENPLAY_CHARS),
       seriesId: input.seriesId,
       film: Boolean(input.film),
       plan: input.plan,
@@ -81,6 +97,7 @@ export async function approvePlanAction(input: {
   seriesId: string | null;
   showTitle: string;
   film: boolean;
+  script: { name: string; text: string } | null;
   plan: unknown;
 }) {
   try {
@@ -116,7 +133,11 @@ export async function approvePlanAction(input: {
     );
     if (!seriesId && !showTitle) return { error: "Give the new show a name." };
 
+    let screenplayId: string | null = null;
     if (!seriesId) {
+      // Stored first, so a failed save leaves no half-made show behind.
+      const scriptText = String(input.script?.text ?? "").trim().slice(0, MAX_SCREENPLAY_CHARS);
+      const scriptPath = scriptText ? await storeScript(userId, scriptText) : null;
       const project = (await listProjects())[0] ?? (await createProject("My shows"));
       const created = await createSeries(project.id, {
         title: showTitle,
@@ -127,6 +148,15 @@ export async function approvePlanAction(input: {
         default_orientation: input.film ? "landscape" : "portrait",
         bible,
       });
+      if (scriptPath) {
+        const saved = await createScreenplay({
+          seriesId,
+          title: String(input.script?.name ?? "").replace(/\.pdf$/i, "").slice(0, 120) || showTitle,
+          format: "txt",
+          storagePath: scriptPath,
+        });
+        screenplayId = saved.id;
+      }
     } else if (!savedBible.look && bible.look) {
       await updateSeries(seriesId, { bible });
     }
@@ -165,6 +195,15 @@ export async function approvePlanAction(input: {
         console.error("[episode-plan] pictures failed", error),
       ),
     );
+    if (screenplayId) {
+      const id = screenplayId;
+      // Free: sorts the script into scenes for the show's page.
+      after(() =>
+        runScreenplayParse({ screenplayId: id, db: createAdminClient() }).catch((error) =>
+          console.error("[episode-plan] screenplay parse failed", error),
+        ),
+      );
+    }
     revalidatePath(`/series/${seriesId}`);
     revalidatePath("/");
     return { url: `/series/${seriesId}/episodes/${episode.id}` };

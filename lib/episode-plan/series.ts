@@ -12,7 +12,7 @@ export type SeriesBible = {
 };
 
 export const EMPTY_BIBLE: SeriesBible = { look: "", grade: "natural", music: "", sound: "", outline: [] };
-export const MAX_OUTLINE = 12;
+export const MAX_OUTLINE = 40;
 export { GRADES };
 
 const text = (value: unknown, max: number) =>
