@@ -43,10 +43,12 @@ export function FalSafeRestyleControls({
   const phase = character.restylePhase ?? null;
 
   useEffect(() => {
+    // A failed picture never becomes ready by itself. Polling it forever blocks every other click.
     if (
-      phase !== "headshot_pending" &&
-      phase !== "sheets_pending" &&
-      character.generationStatus !== "pending"
+      character.generationStatus === "failed" ||
+      (phase !== "headshot_pending" &&
+        phase !== "sheets_pending" &&
+        character.generationStatus !== "pending")
     ) {
       return;
     }
