@@ -1,4 +1,4 @@
-import { toBible, type SeriesBible } from "@/lib/episode-plan/series";
+import { GRADES, toBible, type SeriesBible } from "@/lib/episode-plan/series";
 import { CHECK_USD } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
 import { mentionsName } from "@/lib/production/name-match";
@@ -160,6 +160,50 @@ export function planCost(
   return { video, pictures, pictureCount, finish, total: video + pictures + finish };
 }
 
+const STRING = { type: "string" };
+const strings = { type: "array", items: STRING };
+const object = (properties: Record<string, unknown>) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+/**
+ * The exact shape of every answer, enforced by the AI service, so quoted dialogue cannot break it.
+ * The writer and the story editor share it: a different shape would lose the cached screenplay.
+ */
+export const PLAN_SCHEMA = object({
+  showTitle: STRING,
+  title: STRING,
+  logline: STRING,
+  fixes: strings,
+  adaptation: object({ hook: STRING, cliffhanger: STRING, kept: strings, changed: strings }),
+  bible: object({
+    look: STRING,
+    grade: { type: "string", enum: [...GRADES] },
+    music: STRING,
+    sound: STRING,
+    outline: { type: "array", items: object({ title: STRING, logline: STRING }) },
+  }),
+  cast: {
+    type: "array",
+    items: object({ name: STRING, description: STRING, wardrobe: STRING, voice: STRING }),
+  },
+  places: { type: "array", items: object({ name: STRING, description: STRING }) },
+  shots: {
+    type: "array",
+    items: object({
+      number: { type: "integer" },
+      title: STRING,
+      beat: { type: "string", enum: [...BEATS] },
+      seconds: { type: "number" },
+      people: strings,
+      place: STRING,
+      prompt: STRING,
+    }),
+  },
+});
+
 /** The AI is asked for JSON only, but may still wrap it in a code fence or a sentence. */
 export function parsePlanJson(answer: string): unknown {
   const start = answer.indexOf("{");
@@ -262,7 +306,12 @@ export function applyReview(
     shots[index] = next;
     changed += 1;
   }
-  const story = (input.adaptation && typeof input.adaptation === "object" ? input.adaptation : {}) as object;
+  // The editor leaves what it did not change empty, so only filled-in lines replace the writer's.
+  const edited = (input.adaptation && typeof input.adaptation === "object" ? input.adaptation : {}) as Partial<Adaptation>;
+  const story = {
+    hook: text(edited.hook, 300) || plan.adaptation.hook,
+    cliffhanger: text(edited.cliffhanger, 300) || plan.adaptation.cliffhanger,
+  };
   const fixes = (Array.isArray(input.fixes) ? input.fixes : []).map((fix) => text(fix, 240)).filter(Boolean);
   if (!changed) return { plan, fixes: [] };
   return {

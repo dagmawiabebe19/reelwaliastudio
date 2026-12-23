@@ -31,6 +31,7 @@ import {
   joinVoice,
   normalizePlan,
   parsePlanJson,
+  PLAN_SCHEMA,
   planCost,
   splitVoice,
   spokenWords,
@@ -548,6 +549,32 @@ test("the episode page shows one next step", () => {
   assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
   assert.equal(nextStep({ ...base, finished: 2, film }), "done");
   assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
+});
+
+test("the answer shape is strict and an empty edit keeps the writer's hook", () => {
+  type Node = { type: string; additionalProperties?: boolean; required?: string[]; properties?: Record<string, Node>; items?: Node };
+  const walk = (node: Node): void => {
+    if (node.type === "object") {
+      assert.equal(node.additionalProperties, false);
+      assert.deepEqual(node.required, Object.keys(node.properties!));
+      Object.values(node.properties!).forEach(walk);
+    }
+    if (node.type === "array") walk(node.items!);
+  };
+  walk(PLAN_SCHEMA as unknown as Node);
+  const plan = storyPlan();
+  plan.adaptation = { hook: "A ring", cliffhanger: "Whose?", kept: ["Sara"], changed: ["Faster"] };
+  const { plan: next } = applyReview(
+    plan,
+    {
+      fixes: ["Tighter"],
+      adaptation: { hook: "", cliffhanger: "Who is there?", kept: [], changed: [] },
+      shots: [{ ...plan.shots[0], number: 1, title: "New" }],
+    },
+    { people: [], places: [] },
+  );
+  assert.equal(next.shots[0].title, "New");
+  assert.deepEqual(next.adaptation, { ...plan.adaptation, cliffhanger: "Who is there?" });
 });
 
 const storyPlan = () =>

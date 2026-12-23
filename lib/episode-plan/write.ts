@@ -16,6 +16,7 @@ import {
   applyReview,
   normalizePlan,
   parsePlanJson,
+  PLAN_SCHEMA,
   storyProblems,
   type EpisodePlan,
 } from "@/lib/episode-plan/plan";
@@ -34,6 +35,7 @@ Answer with one JSON object and nothing else:
  "cast": [{"name": string, "description": string, "wardrobe": string, "voice": string}],
  "places": [{"name": string, "description": string}],
  "shots": [{"title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
+Number the shots from 1. Leave "fixes" as an empty list.
 
 Stay true to the source
 - Always rewrite the idea or script into a stronger microdrama, but it must still be the user's story: same premise, same main characters and names, same relationships, same key events, same tone and message.
@@ -58,7 +60,7 @@ The show's bible
 - music: instruments, tempo and how the score builds, in under 40 words. No artist or song names.
 - sound: the show's sound world in under 25 words.
 - outline: 6 to 10 episodes, or, for a full screenplay, the whole story in order through to its ending: about one episode per 2 or 3 pages, 40 at most, and say which scenes each one covers. Episode 1 is this one. Each logline is one or two sentences and ends on its own hook. Follow the source.
-- If the show already has a bible, follow it and return "bible": {}. showTitle is only for a new show: the user's title if they gave one, then the screenplay's own title, or else 1 to 5 words.
+- If the show already has a bible, follow it and leave every text and list in "bible" empty. showTitle is only for a new show: the user's title if they gave one, then the screenplay's own title, or else 1 to 5 words.
 
 Cast and places
 - Reuse the existing cast and places whenever they fit, with exactly the same names. Only add someone or somewhere new when the story needs it.
@@ -92,7 +94,8 @@ Answer with one JSON object and nothing else:
  "shots": [{"number": number, "title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
 - shots: only the ones you rewrote, complete, numbered as in the plan. Use only people and places already in the plan. Seconds 5 to 20. Prompts under 1500 characters.
 - fixes: one short plain sentence per change, for someone who is not a filmmaker.
-- If nothing needs fixing, return {"fixes": [], "shots": []}.`;
+- Leave every other text and list in the answer empty. Never repeat the plan.
+- If nothing needs fixing, leave "fixes" and "shots" as empty lists.`;
 
 type Known = { people: string[]; places: string[] };
 
@@ -153,6 +156,7 @@ async function askWriter(input: {
     }),
   );
   let usd = 0;
+  let refused = false;
   const answer = await withCredits(
     input.userId,
     reserve,
@@ -161,6 +165,7 @@ async function askWriter(input: {
       const response = await new Anthropic({ apiKey }).messages.create({
         model: DEFAULT_ANTHROPIC_MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
+        output_config: { format: { type: "json_schema", schema: PLAN_SCHEMA } },
         system: [
           ...(input.script
             ? [
@@ -176,6 +181,10 @@ async function askWriter(input: {
         messages: [{ role: "user", content: input.context }],
       });
       usd = copilotTurnUsdFromUsage(DEFAULT_ANTHROPIC_MODEL, response.usage);
+      if (response.stop_reason !== "end_turn") {
+        console.warn(`[${input.job}] stopped early: ${response.stop_reason}`);
+      }
+      refused = response.stop_reason === "refusal";
       const result = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
       return {
         result: response.stop_reason === "max_tokens" ? "" : result,
@@ -186,6 +195,9 @@ async function askWriter(input: {
       };
     },
   );
+  if (refused) {
+    throw new Error("The writer declined this story. Tone down any graphic or explicit parts and try again.");
+  }
   return { answer, usd };
 }
 
