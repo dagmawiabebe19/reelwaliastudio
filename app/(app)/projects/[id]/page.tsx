@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ShowList } from "@/components/home/HomeDashboard";
 import { CollapsibleCreateSeriesForm } from "@/components/series/CollapsibleCreateSeriesForm";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { getProject } from "@/lib/db/projects";
 import { listSeriesByProject } from "@/lib/db/series";
 
@@ -14,6 +15,9 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
   const { id } = await params;
   const [project, series] = await Promise.all([getProject(id), listSeriesByProject(id)]);
   if (!project) notFound();
+  const posters = await getShowPosters(series.map((item) => item.id)).catch(
+    () => new Map<string, string>(),
+  );
 
   return (
     <section>
@@ -25,7 +29,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
           </Link>
         }
       />
-      <ShowList shows={series.map((item) => ({ id: item.id, title: item.title }))} />
+      <ShowList shows={series.map((item) => ({ id: item.id, title: item.title, poster: posters.get(item.id) ?? null }))} />
       <div className="mt-6">
         <CollapsibleCreateSeriesForm projectId={project.id} />
       </div>

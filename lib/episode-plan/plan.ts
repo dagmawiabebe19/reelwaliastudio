@@ -1,21 +1,33 @@
+import { toBible, type SeriesBible } from "@/lib/episode-plan/series";
+import { CHECK_USD } from "@/lib/film/clip-review";
+import { soundUsd } from "@/lib/film/sound-plan";
 import { mentionsName } from "@/lib/production/name-match";
 
 /** The one-screen plan for an episode. Pure code: used by the server, the page and tests. */
-export type PlanPerson = { name: string; description: string; voice: string };
+export type PlanPerson = { name: string; description: string; wardrobe: string; voice: string };
 export type PlanPlace = { name: string; description: string };
+export const BEATS = ["hook", "rising", "turn", "cliffhanger"] as const;
+export type Beat = (typeof BEATS)[number];
 export type PlanShot = {
+  beat: Beat;
   title: string;
   prompt: string;
   seconds: number;
   people: string[];
   place: string;
 };
+/** How the idea or script was turned into a microdrama. */
+export type Adaptation = { hook: string; cliffhanger: string; kept: string[]; changed: string[] };
 export type EpisodePlan = {
+  showTitle: string;
   title: string;
   logline: string;
   cast: PlanPerson[];
   places: PlanPlace[];
   shots: PlanShot[];
+  /** Empty when the show already has its own look and sound. */
+  bible: SeriesBible;
+  adaptation: Adaptation;
 };
 
 export const MIN_SHOT_SECONDS = 5;
@@ -50,6 +62,7 @@ export function normalizePlan(
     list(input.cast).map((person) => ({
       name: spell(text(person.name, 60), known.people),
       description: text(person.description, 800),
+      wardrobe: text(person.wardrobe, 300).replace(/\s+/g, " "),
       voice: text(person.voice, 200),
     })),
   );
@@ -73,6 +86,7 @@ export function normalizePlan(
     if (place && !mentionsName(prompt, place)) prompt = `Location: ${place}. ${prompt}`;
     const seconds = Math.round(Number(shot.seconds));
     return {
+      beat: BEATS.find((beat) => beat === shot.beat) ?? "rising",
       title: text(shot.title, 80) || `Shot ${index + 1}`,
       prompt,
       seconds: Math.min(MAX_SHOT_SECONDS, Math.max(MIN_SHOT_SECONDS, seconds || 10)),
@@ -84,7 +98,7 @@ export function normalizePlan(
 
   for (const shot of shots) {
     for (const name of shot.people) {
-      if (!cast.some((p) => same(p.name, name))) cast.push({ name, description: "", voice: "" });
+      if (!cast.some((p) => same(p.name, name))) cast.push({ name, description: "", wardrobe: "", voice: "" });
     }
     if (shot.place && !places.some((p) => same(p.name, shot.place))) {
       places.push({ name: shot.place, description: "" });
@@ -99,12 +113,26 @@ export function normalizePlan(
   if (newOnes(usedPlaces, known.places).length > MAX_NEW_PLACES) {
     throw new Error(`Keep it to ${MAX_NEW_PLACES} new places in one episode.`);
   }
+  const story = (input.adaptation && typeof input.adaptation === "object" ? input.adaptation : {}) as Record<
+    string,
+    unknown
+  >;
+  const lines = (value: unknown) =>
+    (Array.isArray(value) ? value : []).map((item) => text(item, 240)).filter(Boolean).slice(0, 6);
   return {
+    showTitle: text(input.showTitle, 120),
     title: text(input.title, 120) || "Untitled episode",
     logline: text(input.logline, 400),
     cast: usedCast,
     places: usedPlaces,
     shots,
+    bible: toBible(input.bible),
+    adaptation: {
+      hook: text(story.hook, 300),
+      cliffhanger: text(story.cliffhanger, 300),
+      kept: lines(story.kept),
+      changed: lines(story.changed),
+    },
   };
 }
 
@@ -121,13 +149,15 @@ export function planCost(
   plan: EpisodePlan,
   known: { people: string[]; places: string[] },
   price: { videoPerSecond: number; perPicture: number },
-): { video: number; pictures: number; pictureCount: number; total: number } {
+): { video: number; pictures: number; pictureCount: number; finish: number; total: number } {
   const pictureCount =
     newOnes(plan.cast, known.people).length * PICTURES_PER_PERSON +
     newOnes(plan.places, known.places).length;
   const video = planSeconds(plan) * price.videoPerSecond;
   const pictures = pictureCount * price.perPicture;
-  return { video, pictures, pictureCount, total: video + pictures };
+  // Music, room sound and one quality check per clip.
+  const finish = soundUsd(planSeconds(plan)) + plan.shots.length * CHECK_USD;
+  return { video, pictures, pictureCount, finish, total: video + pictures + finish };
 }
 
 /** The AI is asked for JSON only, but may still wrap it in a code fence or a sentence. */
@@ -143,10 +173,100 @@ export function parsePlanJson(answer: string): unknown {
 }
 
 const VOICE = /\s*Voice: ([^\n]*)$/;
-/** A character's voice is kept as the last line of the description. */
+const WEARS = /\s*Wears: ([^\n]*)$/;
+/** Clothes and voice are kept as the last lines of the description. */
 export function joinVoice(person: PlanPerson): string {
-  return person.voice ? `${person.description}\nVoice: ${person.voice}` : person.description;
+  return [
+    person.description,
+    person.wardrobe ? `Wears: ${person.wardrobe}` : "",
+    person.voice ? `Voice: ${person.voice}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
-export function splitVoice(description: string): { look: string; voice: string } {
-  return { look: description.replace(VOICE, "").trim(), voice: description.match(VOICE)?.[1] ?? "" };
+export function splitVoice(description: string): { look: string; wardrobe: string; voice: string } {
+  const rest = description.replace(VOICE, "");
+  return {
+    look: rest.replace(WEARS, "").trim(),
+    wardrobe: rest.match(WEARS)?.[1] ?? "",
+    voice: description.match(VOICE)?.[1] ?? "",
+  };
+}
+
+/** Each clip is made alone, so clothes and the show's look are repeated in every one. */
+export function finishPrompt(
+  shot: Pick<PlanShot, "prompt">,
+  wardrobe: Map<string, string>,
+  look: string,
+): string {
+  let prompt = shot.prompt;
+  for (const [name, clothes] of wardrobe) {
+    if (clothes && mentionsName(shot.prompt, name) && !shot.prompt.includes(clothes)) {
+      prompt += `\n${name} wears ${clothes}`;
+    }
+  }
+  return look && !prompt.includes(look) ? `${prompt}\nLook: ${look}` : prompt;
+}
+
+/** Spoken words are the ones in quotes. */
+export function spokenWords(prompt: string): number {
+  return [...prompt.matchAll(/["\u201c]([^"\u201c\u201d]+)["\u201d]/g)].reduce(
+    (sum, match) => sum + match[1].trim().split(/\s+/).length,
+    0,
+  );
+}
+
+/** Things code can catch before the story editor reads the plan. */
+export function storyProblems(plan: EpisodePlan): string[] {
+  const problems: string[] = [];
+  const seconds = planSeconds(plan);
+  if (seconds < 60 || seconds > 90) {
+    problems.push(`The episode is ${seconds} seconds. It should be 60 to 90, unless the user asked otherwise.`);
+  }
+  if (plan.shots[0].beat !== "hook") problems.push("Shot 1 is not a hook.");
+  if (plan.shots.at(-1)!.beat !== "cliffhanger") problems.push("The last shot is not a cliffhanger.");
+  const seen = new Set<string>();
+  plan.shots.forEach((shot, i) => {
+    const n = i + 1;
+    if (spokenWords(shot.prompt) > shot.seconds * 2.5) {
+      problems.push(`Shot ${n} has too many spoken words for ${shot.seconds} seconds.`);
+    }
+    if (shot.prompt.length > 1800) problems.push(`Shot ${n} is too long. Keep it under 1500 characters.`);
+    if (shot.place && shot.place !== plan.shots[i - 1]?.place && seen.has(shot.place)) {
+      problems.push(`Shot ${n} goes back to ${shot.place}. Keep shots in one place together if the story allows.`);
+    }
+    seen.add(shot.place);
+  });
+  return problems;
+}
+
+/** Put the story editor's rewritten shots into the plan. Anyone or anywhere new is refused. */
+export function applyReview(
+  plan: EpisodePlan,
+  raw: unknown,
+  known: { people: string[]; places: string[] },
+): { plan: EpisodePlan; fixes: string[] } {
+  const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const people = [...plan.cast.map((p) => p.name), ...known.people];
+  const places = [...plan.places.map((p) => p.name), ...known.places];
+  const shots: unknown[] = [...plan.shots];
+  let changed = 0;
+  for (const shot of list(input.shots)) {
+    const index = Number(shot.number) - 1;
+    const old = plan.shots[index];
+    if (!old || !text(shot.prompt, 4000)) continue;
+    const next = { ...old, ...shot } as PlanShot;
+    const cast = Array.isArray(next.people) ? next.people : old.people;
+    if (!cast.every((name) => people.some((known) => same(known, String(name))))) continue;
+    if (!places.some((name) => same(name, String(next.place)))) continue;
+    shots[index] = next;
+    changed += 1;
+  }
+  const story = (input.adaptation && typeof input.adaptation === "object" ? input.adaptation : {}) as object;
+  const fixes = (Array.isArray(input.fixes) ? input.fixes : []).map((fix) => text(fix, 240)).filter(Boolean);
+  if (!changed) return { plan, fixes: [] };
+  return {
+    plan: normalizePlan({ ...plan, shots, adaptation: { ...plan.adaptation, ...story } }, known),
+    fixes: fixes.slice(0, 8),
+  };
 }

@@ -4,6 +4,11 @@ export type RunItem = {
   title: string;
   takeId: string | null;
   retried: boolean;
+  /** Made again because the first clip failed the quality check. At most once. */
+  remade?: boolean;
+  remadeUsd?: number;
+  /** The first clip, kept in case the remake is no better. */
+  fallbackTakeId?: string | null;
   error?: string | null;
 };
 
@@ -17,6 +22,8 @@ export type EpisodeRun = {
   status: RunStatus;
   items: RunItem[];
   estimate_usd: number;
+  /** Approved extra for remaking clips that fail the quality check. */
+  remake_usd?: number;
   export_id: string | null;
   message: string | null;
   created_at: string;

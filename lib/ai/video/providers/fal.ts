@@ -17,6 +17,7 @@ import {
   type VideoProvider,
 } from "./types";
 import { withImageReferences } from "./prompt";
+import { AMBIENCE_ENDPOINT, MUSIC_ENDPOINT, type SoundJobParams } from "@/lib/film/sound-plan";
 
 export const MERGE_ENDPOINT = "fal-ai/ffmpeg-api/merge-videos";
 
@@ -128,10 +129,11 @@ async function checkFal(endpoint: string, requestId: string): Promise<ProviderJo
 
   try {
     const { data } = await fal.queue.result(endpoint, { requestId });
-    const url = (data as { video?: { url?: string } } | null)?.video?.url;
+    const files = data as { video?: { url?: string }; audio?: { url?: string } } | null;
+    const url = files?.video?.url ?? files?.audio?.url;
     return url
       ? { state: "succeeded", videoUrl: url }
-      : { state: "failed", error: "fal finished but returned no video." };
+      : { state: "failed", error: "fal finished but returned no file." };
   } catch (error) {
     // Only a clear rejection of the job itself counts as failed; anything else is retried.
     if (error instanceof ValidationError || (error instanceof ApiError && [400, 422].includes(error.status))) {
@@ -192,6 +194,34 @@ export function createFalMergeProvider(deps: FalDeps): VideoProvider {
         { video_urls, resolution: { width: params.width, height: params.height } },
         deps.webhookUrl(),
       );
+    },
+    check: checkFal,
+  };
+}
+
+export function buildFalSoundRequest(
+  params: SoundJobParams,
+  filmUrl: string,
+): { endpoint: string; input: Record<string, unknown> } {
+  return params.role === "music"
+    ? {
+        endpoint: MUSIC_ENDPOINT,
+        input: { video_url: filmUrl, prompt: params.prompt, prompt_influence: 0.7, num_samples: 1 },
+      }
+    : {
+        endpoint: AMBIENCE_ENDPOINT,
+        input: { prompt: params.prompt, duration: Math.ceil(params.seconds), audio_format: "mp3" },
+      };
+}
+
+/** Music that follows the film's own cuts, and steady room sound. */
+export function createFalSoundProvider(deps: FalDeps): VideoProvider {
+  return {
+    async submit(job) {
+      const params = job.params as SoundJobParams;
+      const filmUrl = params.role === "music" ? await prepare(() => deps.signUrl(params.film)) : "";
+      const { endpoint, input } = buildFalSoundRequest(params, filmUrl);
+      return submitOnce(deps.fetch ?? fetch, endpoint, input, deps.webhookUrl());
     },
     check: checkFal,
   };

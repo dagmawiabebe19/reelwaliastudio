@@ -122,24 +122,35 @@ export function MakeEpisodePanel({
     make: left
       ? {
           title: status.finished ? `${left} of ${status.shots} clips to go` : "Ready to make",
-          text: "Check the cast and shots first. Then the Studio makes every clip and joins them, even if you close this page.",
+          text: "Check the cast and shots first. Then the Studio makes every clip, checks its quality, and adds one music track and the final mix.",
         }
       : {
           title: "All clips are ready",
-          text: "The last step joins them into one video.",
+          text: "The last step joins them and adds the music, room sound and colour.",
         },
     making: {
       title: `Making your episode: ${status.finished} of ${status.shots} clips ready`,
-      text: "You can close this page. It keeps going and joins the clips by itself.",
+      text: checkingText(status.checks),
     },
-    joining: { title: "Joining the clips", text: "Almost done. You can close this page." },
+    joining: {
+      title:
+        status.finishing === "sound"
+          ? "Adding music and room sound"
+          : status.finishing === "mixing"
+            ? "Mixing the final episode"
+            : "Joining the clips",
+      text:
+        status.finishing === "mixing"
+          ? "Balancing voices, music and colour. You can close this page."
+          : "Almost done. You can close this page.",
+    },
     update: {
       title: "You changed a clip",
-      text: "Update the final episode to use it.",
+      text: "Update the final episode to use it. Music is only made again if the length changed.",
     },
     done: {
       title: "Your episode is ready",
-      text: "Watch it. To replace a clip, pick that shot below and generate it again.",
+      text: status.film?.note ?? "Watch it. To replace a clip, pick that shot below and generate it again.",
     },
   };
   const current = STEP_INDEX[step];
@@ -182,6 +193,11 @@ export function MakeEpisodePanel({
             {copy[step].title}
           </h2>
           <p className="text-sm text-muted">{copy[step].text}</p>
+          {step === "make" && status.remakeUsd > 0 ? (
+            <p className="text-sm text-muted">
+              Up to {formatUsd(status.remakeUsd)} more, only if a clip fails the quality check and is made again.
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {step === "make" && left > 0 ? (
@@ -203,23 +219,29 @@ export function MakeEpisodePanel({
               type="button"
               disabled={busy || status.problems.length > 0}
               onClick={() =>
-                void run(() => makeEpisodeAction({ episodeId, approvedUsd: status.costUsd }))
+                void run(() => 
+                  makeEpisodeAction({
+                    episodeId,
+                    approvedUsd: status.costUsd,
+                    approvedRemakeUsd: status.remakeUsd,
+                  }),
+                )
               }
             >
               {busy
                 ? "Starting…"
                 : left
                   ? `Make episode · ${formatUsd(status.costUsd)}`
-                  : "Join clips"}
+                  : `Finish episode · ${formatUsd(status.costUsd)}`}
             </Button>
           ) : null}
           {step === "update" ? (
             <Button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => exportEpisodeFilmAction(episodeId, seriesId))}
+              onClick={() => void run(() => exportEpisodeFilmAction(episodeId, seriesId, status.costUsd))}
             >
-              Update episode
+              {status.costUsd > 0 ? `Update episode · ${formatUsd(status.costUsd)}` : "Update episode"}
             </Button>
           ) : null}
           {status.film ? (
@@ -245,6 +267,15 @@ export function MakeEpisodePanel({
           ))}
         </ul>
       ) : null}
+      {step === "done" && status.checks.notes.length ? (
+        <ul className="mt-2 space-y-1 text-sm text-amber-200">
+          {status.checks.notes.map((note) => (
+            <li key={note.title}>
+              Look at {note.title}: {note.problems.join(" ")}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {watching && status.film ? (
         <FilmDialog
           url={status.film.watchUrl}
@@ -255,6 +286,12 @@ export function MakeEpisodePanel({
       ) : null}
     </section>
   );
+}
+
+function checkingText(checks: MakeStatus["checks"]): string {
+  if (checks.remaking.length) return `Making a clip again because it failed the quality check: ${checks.remaking.join(", ")}.`;
+  if (checks.checking) return "Checking faces, picture and sound quality. You can close this page.";
+  return "You can close this page. Each clip is checked, then joined with music by itself.";
 }
 
 function FilmDialog({

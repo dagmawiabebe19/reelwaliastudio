@@ -32,7 +32,7 @@ export async function assertVideoJobsReady(): Promise<void> {
 export async function insertVideoJob(
   job: Pick<VideoJob, "kind" | "user_id" | "provider" | "model" | "params"> &
     Partial<
-      Pick<VideoJob, "take_id" | "export_id" | "state" | "estimate_credits" | "estimate_usd">
+      Pick<VideoJob, "id" | "take_id" | "export_id" | "state" | "estimate_credits" | "estimate_usd">
     >,
 ): Promise<VideoJob> {
   const { data, error } = await createAdminClient().from(TABLE).insert(job).select().single();

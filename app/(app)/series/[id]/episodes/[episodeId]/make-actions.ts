@@ -25,10 +25,10 @@ async function open(episodeId: string, action: string) {
 }
 
 /** Approval 2: make every missing clip at the price shown, then join them. */
-export async function makeEpisodeAction(input: { episodeId: string; approvedUsd: number }) {
+export async function makeEpisodeAction(input: { episodeId: string; approvedUsd: number; approvedRemakeUsd: number }) {
   try {
     const { userId, seriesId } = await open(input.episodeId, "make-episode");
-    if (!Number.isFinite(input.approvedUsd) || input.approvedUsd < 0) {
+    if (![input.approvedUsd, input.approvedRemakeUsd].every((usd) => Number.isFinite(usd) && usd >= 0)) {
       return { error: "Check the price and try again." };
     }
     await startEpisodeRun({ ...input, seriesId, userId });

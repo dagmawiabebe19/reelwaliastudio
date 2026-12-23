@@ -8,6 +8,11 @@ import { listScenesByEpisode } from "@/lib/db/scenes";
 import { listTakesForScenes } from "@/lib/db/takes";
 import type { RunItem } from "@/lib/episode-runs/decide";
 import { assertEpisodeRunsReady, insertRun, updateRun } from "@/lib/episode-runs/store";
+import { filmSoundUsd, listChosenClips } from "@/lib/export/start-film";
+import { CHECK_USD, remakeAllowanceUsd } from "@/lib/film/clip-review";
+import { soundUsd } from "@/lib/film/sound-plan";
+import { assertSeriesBuilderReady } from "@/lib/film/store";
+import { usdToCredits } from "@/lib/credits/pricing";
 import { assertVideoJobsReady, takeIdsWithVideoJobs } from "@/lib/video-jobs/store";
 
 /** What "Make episode" would do and cost right now. Free. */
@@ -42,15 +47,30 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
         sceneIds: toMake,
       })
     : null;
+  const seconds = scenes.reduce((sum, scene) => sum + Number(scene.duration_seconds ?? 0), 0);
+  const ready = plan?.ready ?? [];
+  const clipsUsd = plan?.totalUsd ?? 0;
+  // New clips always mean new music. Otherwise it may already fit.
+  const musicUsd = !scenes.length
+    ? 0
+    : toMake.length || running.length
+      ? soundUsd(seconds)
+      : await filmSoundUsd(episodeId, await listChosenClips(episodeId));
+  const checksUsd = (ready.length + running.length) * CHECK_USD;
   return {
     shotCount: scenes.length,
     finished,
     running,
-    ready: plan?.ready ?? [],
+    ready,
     problems: (plan?.skipped ?? []).map((shot) => ({ title: shot.title, reason: shot.reason })),
-    totalUsd: plan?.totalUsd ?? 0,
-    totalCredits: plan?.totalEstimate ?? 0,
-    seconds: scenes.reduce((sum, scene) => sum + Number(scene.duration_seconds ?? 0), 0),
+    clipsUsd,
+    musicUsd,
+    checksUsd,
+    totalUsd: clipsUsd + musicUsd + checksUsd,
+    /** On top of the total, only if a clip fails its quality check. */
+    remakeUsd: remakeAllowanceUsd(ready.map((shot) => shot.estimateUsd)),
+    totalCredits: (plan?.totalEstimate ?? 0) + usdToCredits(musicUsd) + ready.length,
+    seconds,
   };
 }
 
@@ -60,9 +80,10 @@ export async function startEpisodeRun(input: {
   episodeId: string;
   userId: string;
   approvedUsd: number;
+  approvedRemakeUsd: number;
 }): Promise<void> {
   // Before any paid work, so a missing migration can never cost money.
-  await Promise.all([assertVideoJobsReady(), assertEpisodeRunsReady()]);
+  await Promise.all([assertVideoJobsReady(), assertEpisodeRunsReady(), assertSeriesBuilderReady()]);
   const plan = await planEpisodeRun(input.seriesId, input.episodeId);
   if (!plan.shotCount) throw new Error("This episode has no shots yet.");
   if (plan.problems.length) {
@@ -96,6 +117,7 @@ export async function startEpisodeRun(input: {
     user_id: input.userId,
     items,
     estimate_usd: plan.totalUsd,
+    remake_usd: Math.min(plan.remakeUsd, input.approvedRemakeUsd),
   });
   try {
     for (const shot of plan.ready) {

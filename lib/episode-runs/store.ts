@@ -31,7 +31,7 @@ export async function getLatestRun(episodeId: string): Promise<EpisodeRun | null
 
 /** Starts locked, so the scheduled job waits until every clip is queued. */
 export async function insertRun(
-  run: Pick<EpisodeRun, "episode_id" | "series_id" | "user_id" | "items" | "estimate_usd">,
+  run: Pick<EpisodeRun, "episode_id" | "series_id" | "user_id" | "items" | "estimate_usd" | "remake_usd">,
 ): Promise<EpisodeRun> {
   const { data, error } = await createAdminClient()
     .from(TABLE)

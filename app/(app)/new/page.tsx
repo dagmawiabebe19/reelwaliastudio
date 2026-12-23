@@ -1,37 +1,50 @@
-import { NewEpisode } from "@/components/new/NewEpisode";
+import { notFound } from "next/navigation";
+import { NewStory } from "@/components/new/NewStory";
 import { estimateVideoUsd, resolveSceneVideoModel } from "@/lib/ai/video/catalog";
-import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
-import { listIngredientsBySeries } from "@/lib/db/ingredients";
-import { listAllSeries } from "@/lib/db/series";
 import { requireUser } from "@/lib/auth/getUser";
+import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
+import { listIngredientsBySeries, verifySeriesOwnership } from "@/lib/db/ingredients";
+import { getSeries } from "@/lib/db/series";
+import { toBible } from "@/lib/episode-plan/series";
+import { isUuid } from "@/lib/validation/uuid";
 
-/** Cast and place pictures finish after the reply is sent. */
+/** Writing takes a minute or two, and pictures finish after the reply is sent. */
 export const maxDuration = 300;
 
-export default async function NewEpisodePage({
+async function loadShow(id: string) {
+  if (!isUuid(id)) notFound();
+  const [series, items] = await Promise.all([
+    getSeries(id),
+    listIngredientsBySeries(id),
+    verifySeriesOwnership(id),
+  ]).catch(() => notFound());
+  if (!series) notFound();
+  return {
+    id,
+    title: series.title,
+    film: series.default_orientation === "landscape",
+    people: items.filter((item) => item.kind === "character").map((item) => item.name),
+    places: items.filter((item) => item.kind === "location").map((item) => item.name),
+    bible: toBible(series.bible),
+  };
+}
+
+/** `/new` makes a new series. `/new?series=ID` adds an episode, `&episode=2` from the outline. */
+export default async function NewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ series?: string }>;
+  searchParams: Promise<{ series?: string; episode?: string }>;
 }) {
   await requireUser();
-  const [{ series: wanted }, shows] = await Promise.all([searchParams, listAllSeries()]);
-  const known = await Promise.all(
-    shows.map(async (show) => {
-      const items = await listIngredientsBySeries(show.id);
-      return {
-        id: show.id,
-        title: show.title,
-        film: show.default_orientation === "landscape",
-        people: items.filter((item) => item.kind === "character").map((item) => item.name),
-        places: items.filter((item) => item.kind === "location").map((item) => item.name),
-      };
-    }),
-  );
+  const { series, episode } = await searchParams;
+  const show = series ? await loadShow(series) : null;
+  const planned = show?.bible.outline[Number(episode) - 1];
 
   return (
-    <NewEpisode
-      shows={known}
-      initialShowId={shows.some((show) => show.id === wanted) ? wanted! : (shows[0]?.id ?? "")}
+    <NewStory
+      key={`${series ?? "new"}:${episode ?? ""}`}
+      show={show}
+      idea={planned ? `${planned.title}: ${planned.logline}` : ""}
       price={{
         videoPerSecond: estimateVideoUsd({
           modelId: resolveSceneVideoModel(null).id,

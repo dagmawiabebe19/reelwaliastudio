@@ -1,6 +1,8 @@
 /** Video job tests. Everything is mocked: no network, no database, no cost. */
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
 import {
   VIDEO_MODELS,
@@ -23,7 +25,22 @@ import {
 } from "@/lib/ai/video/providers/types";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import { creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
-import { joinVoice, normalizePlan, parsePlanJson, planCost, splitVoice } from "@/lib/episode-plan/plan";
+import {
+  applyReview,
+  finishPrompt,
+  joinVoice,
+  normalizePlan,
+  parsePlanJson,
+  planCost,
+  splitVoice,
+  spokenWords,
+  storyProblems,
+} from "@/lib/episode-plan/plan";
+import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
+import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
+import { inspectArgs, loudnessArgs, readInspection, readLoudness } from "@/lib/film/ffmpeg-args";
+import { mixFilm } from "@/lib/film/mix";
+import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
 import { mentionsName } from "@/lib/production/name-match";
@@ -508,20 +525,21 @@ test("episode plans are cleaned, reuse known cast and are priced", () => {
   assert.ok(mentionsName(plan.shots[0].prompt, "Al") && mentionsName(plan.shots[1].prompt, "Garage"));
   const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165 });
   assert.equal(cost.pictureCount, 7);
-  assert.ok(Math.abs(cost.total - (2.5 + 7 * 0.165)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (2.5 + 7 * 0.165 + 25 * 0.0108 + 2 * 0.03)) < 1e-9);
   assert.throws(() => normalizePlan({ shots: [] }, known), /no shots/);
   assert.throws(() => parsePlanJson("sorry"), /unreadable/);
-  assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", voice: "Low" });
+  assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", wardrobe: "", voice: "Low" });
   assert.equal(mentionsName("Sara also looks", "Al"), false);
 });
 
 test("the episode page shows one next step", () => {
   const base: MakeStatus = {
-    run: null, joining: false, joinError: null, film: null, shots: 2, finished: 0, running: 0,
+    run: null, joining: false, finishing: null, remakeUsd: 0,
+    checks: { checking: 0, done: 0, remaking: [], notes: [] }, joinError: null, film: null, shots: 2, finished: 0, running: 0,
     seconds: 20, costUsd: 2, problems: [], pictures: { costUsd: 0, items: [] },
     month: { usedUsd: 0, limitUsd: 100 },
   };
-  const film = { id: "f", watchUrl: "", downloadUrl: "", outdated: false };
+  const film = { id: "f", watchUrl: "", downloadUrl: "", outdated: false, note: null };
   const picture = { name: "Al", kind: "person" as const, busy: false, failed: null };
   assert.equal(nextStep({ ...base, shots: 0 }), "empty");
   assert.equal(nextStep({ ...base, pictures: { costUsd: 1, items: [picture] } }), "pictures");
@@ -529,4 +547,150 @@ test("the episode page shows one next step", () => {
   assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
   assert.equal(nextStep({ ...base, finished: 2, film }), "done");
   assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
+});
+
+const storyPlan = () =>
+  normalizePlan(
+    {
+      showTitle: "The Ring",
+      title: "Found",
+      cast: [{ name: "Sara", description: "30s", wardrobe: "a red silk dress", voice: "low" }],
+      places: [{ name: "Garage", description: "dark" }, { name: "Kitchen", description: "bright" }],
+      bible: { look: "Handheld, amber light", grade: "nonsense", outline: [{ title: "Found", logline: "x" }, {}] },
+      adaptation: { hook: "A ring", kept: ["the ring", 5] },
+      shots: [
+        { beat: "hook", title: "A", prompt: "Sara in the Garage finds a ring.", seconds: 20, people: ["Sara"], place: "Garage" },
+        { beat: "rising", title: "B", prompt: 'Sara in the Kitchen says "one two three".', seconds: 20, people: ["Sara"], place: "Kitchen" },
+        { beat: "wrong", title: "C", prompt: "Sara in the Garage waits.", seconds: 10, people: ["Sara"], place: "Garage" },
+      ],
+    },
+    { people: [], places: [] },
+  );
+
+test("a story keeps its look, clothes and beats, and weak spots are found", () => {
+  const plan = storyPlan();
+  assert.equal(plan.bible.grade, "natural");
+  assert.equal(plan.bible.outline.length, 1);
+  assert.deepEqual(plan.adaptation.kept, ["the ring"]);
+  assert.equal(spokenWords(plan.shots[1].prompt), 3);
+  const problems = storyProblems(plan).join("\n");
+  assert.match(problems, /50 seconds/);
+  assert.match(problems, /not a cliffhanger/);
+  assert.match(problems, /goes back to Garage/);
+  assert.deepEqual(splitVoice(joinVoice(plan.cast[0])), { look: "30s", wardrobe: "a red silk dress", voice: "low" });
+  const clothes = new Map([["Sara", "a red silk dress"]]);
+  const once = finishPrompt(plan.shots[0], clothes, plan.bible.look);
+  assert.match(once, /Sara wears a red silk dress\nLook: Handheld, amber light$/);
+  assert.equal(finishPrompt({ prompt: once }, clothes, plan.bible.look), once);
+});
+
+test("the story editor changes only the shots it names and can't add people", () => {
+  const plan = storyPlan();
+  const known = { people: [], places: [] };
+  const fixed = applyReview(
+    plan,
+    {
+      fixes: ["Ends on a question now."],
+      adaptation: { cliffhanger: "Who is at the door?" },
+      shots: [
+        { number: 3, beat: "cliffhanger", prompt: "Sara in the Garage hears a knock." },
+        { number: 1, prompt: "Bob arrives.", people: ["Bob"] },
+        { number: 9, prompt: "Extra." },
+      ],
+    },
+    known,
+  );
+  assert.deepEqual(fixed.plan.shots.slice(0, 2), plan.shots.slice(0, 2));
+  assert.equal(fixed.plan.shots[2].beat, "cliffhanger");
+  assert.equal(fixed.plan.shots[2].seconds, 10);
+  assert.equal(fixed.plan.adaptation.hook, "A ring");
+  assert.equal(fixed.plan.adaptation.cliffhanger, "Who is at the door?");
+  assert.equal(fixed.fixes.length, 1);
+  assert.deepEqual(applyReview(plan, { fixes: ["Nothing"], shots: [] }, known), { plan, fixes: [] });
+  assert.deepEqual(applyReview(plan, null, known).plan, plan);
+});
+
+test("a weak clip is made again once, within the approved amount", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z");
+  const at = (minutes: number) => new Date(now - minutes * MINUTE).toISOString();
+  const check = (patch: Partial<ClipCheck>): ClipCheck => ({
+    take_id: "t", status: "done", serious: false, problems: [], fix: null, created_at: at(1), ...patch,
+  });
+  const base = { readyAt: at(1), now, remade: false, allowanceLeftUsd: 2, clipUsd: 2 };
+  const bad = check({ serious: true, problems: ["Wrong face."] });
+  assert.equal(reviewClip({ ...base, check: null }), "wait");
+  assert.equal(reviewClip({ ...base, check: null, readyAt: at(16) }), "accept");
+  assert.equal(reviewClip({ ...base, check: check({ status: "checking", created_at: at(11) }) }), "accept");
+  assert.equal(reviewClip({ ...base, check: check({}) }), "accept");
+  assert.equal(reviewClip({ ...base, check: bad }), "remake");
+  assert.equal(reviewClip({ ...base, check: bad, remade: true }), "accept");
+  assert.equal(reviewClip({ ...base, check: bad, allowanceLeftUsd: 1 }), "accept");
+  assert.equal(keepFirst(check({ problems: ["Small."] }), bad), true);
+  assert.equal(keepFirst(bad, check({})), false);
+  assert.equal(remakeAllowanceUsd([]), 0);
+  assert.equal(remakeAllowanceUsd([1, 1, 1]), 1);
+  assert.equal(remakeAllowanceUsd(Array(8).fill(1)), 2);
+  assert.equal(readReview('{"serious": true, "problems": []}').serious, false);
+});
+
+test("one score runs under the whole episode and room sound follows the places", () => {
+  const plan = planFilmFinish({
+    title: "Found", logline: null, grade: "moody", music: "", sound: "",
+    places: [{ name: "Garage", description: "dark" }, { name: "Kitchen", description: null }],
+    clips: [
+      { title: "A", prompt: "In the Garage.", seconds: 10 },
+      { title: "B", prompt: "Still in the Garage.", seconds: 15 },
+      { title: "C", prompt: "The Kitchen.", seconds: 20 },
+    ],
+  });
+  assert.deepEqual(
+    plan.cues.map((cue) => [cue.role, cue.startSeconds, cue.seconds]),
+    [["music", 0, 45], ["ambience", 0, 25], ["ambience", 25, 20]],
+  );
+  assert.ok(Math.abs(soundUsd(60) - 0.648) < 1e-9);
+  assert.equal(sameTiming([10, 15], [10.1, 15]), true);
+  assert.equal(sameTiming([10, 15], [12, 15]), false);
+});
+
+test("the real video editor mixes, grades and measures a film", async () => {
+  await withTempFolder(async (folder) => {
+    const file = (name: string) => path.join(folder, name);
+    const tone = (hz: number, seconds: number, volume: number) =>
+      ["-f", "lavfi", "-i", `sine=f=${hz}:d=${seconds}:r=48000,volume=${volume}`];
+    await ffmpeg([
+      "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=24:d=6", ...tone(300, 6, 0.6),
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", file("film.mp4"),
+    ]);
+    await ffmpeg(["-y", ...tone(600, 6, 0.8), file("music.wav")]);
+    await ffmpeg(["-y", ...tone(90, 3, 0.8), file("room.wav")]);
+    const { file: final } = await mixFilm({
+      folder,
+      film: file("film.mp4"),
+      tracks: [
+        { file: file("music.wav"), role: "music", startSeconds: 0, seconds: 6 },
+        { file: file("room.wav"), role: "ambience", startSeconds: 3, seconds: 3 },
+      ],
+      plan: { grade: "moody" },
+    });
+    const info = probeMp4(await readFile(final));
+    assert.equal(info.width, 720);
+    assert.equal(info.hasAudio, true);
+    assert.ok(Math.abs(info.durationSeconds! - 6) < 0.2);
+    const loudness = readLoudness(await ffmpeg(loudnessArgs(final)))!;
+    assert.ok(Math.abs(loudness + 16) < 2, `loudness ${loudness}`);
+
+    const expected = {
+      seconds: 6, actualSeconds: info.durationSeconds, portrait: true,
+      width: info.width, height: info.height, wantsSound: true, hasSound: true,
+    };
+    assert.equal(readInspection(await ffmpeg(inspectArgs(final, true)), expected).serious, false);
+    await ffmpeg([
+      "-y", "-f", "lavfi", "-i", "color=black:s=720x1280:r=24:d=6",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", file("black.mp4"),
+    ]);
+    const broken = readInspection(await ffmpeg(inspectArgs(file("black.mp4"), false)), { ...expected, hasSound: false });
+    assert.equal(broken.serious, true);
+    assert.match(broken.problems.join(" "), /black picture/);
+    assert.match(broken.problems.join(" "), /no sound/);
+  });
 });

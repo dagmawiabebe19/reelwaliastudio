@@ -8,6 +8,8 @@ import type { ExportJobParams, TakeJobParams } from "@/lib/ai/video/providers/ty
 import { buildGeneratedAssetPath, createAsset } from "@/lib/db/assets";
 import { getTake, markTakeFailed, markTakeReady } from "@/lib/db/takes";
 import { findExportProblem, probeMp4, type Mp4Info } from "@/lib/media/mp4-probe";
+import type { SoundJobParams } from "@/lib/film/sound-plan";
+import { queueFinish } from "@/lib/film/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UnusableResultError, type VideoJob } from "@/lib/video-jobs/engine";
 
@@ -138,12 +140,47 @@ async function completeExport(job: VideoJob, videoUrl: string): Promise<{ actual
       video,
       `Film for episode ${params.episodeTitle}`,
     );
+    // With a finish plan the film stays "pending" until the score and mix are done.
+    if (params.finish) {
+      const queued = await queueFinish({
+        exportId: job.export_id,
+        episodeId: params.episodeId,
+        userId: job.user_id,
+        rawAssetId: assetId,
+        rawPath: buildGeneratedAssetPath(job.user_id, params.episodeId, "mp4", job.id),
+        plan: params.finish,
+      });
+      if (queued) return { actualUsd: Number(job.estimate_usd) };
+    }
     await updateExport(job.export_id, { status: "ready", asset_id: assetId, error_message: null });
   }
   return { actualUsd: Number(job.estimate_usd) };
 }
 
+/** Where a finished track is kept. Known before the job starts, so the mix can find it. */
+export function soundPath(userId: string, episodeId: string, jobId: string): string {
+  return buildGeneratedAssetPath(userId, episodeId, "mp3", jobId);
+}
+
+async function completeSound(job: VideoJob, url: string): Promise<{ actualUsd: number }> {
+  const params = job.params as SoundJobParams;
+  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  if (!response.ok) throw new Error(`Could not download the finished sound (${response.status}).`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length < 1000) throw new UnusableResultError("The finished sound was empty.");
+  const { error } = await createAdminClient()
+    .storage.from(BUCKET)
+    .upload(soundPath(job.user_id, params.episodeId, job.id), buffer, {
+      contentType: "audio/mpeg",
+      upsert: true,
+    });
+  if (error) throw new Error(`Could not save the sound: ${error.message}`);
+  if (job.reservation_id) await commitReservation(job.reservation_id, job.estimate_credits);
+  return { actualUsd: Number(job.estimate_usd) };
+}
+
 export async function completeJob(job: VideoJob, videoUrl: string) {
+  if (job.kind === "sound") return completeSound(job, videoUrl);
   return job.kind === "take" ? completeTake(job, videoUrl) : completeExport(job, videoUrl);
 }
 
@@ -158,6 +195,7 @@ export async function failJob(job: VideoJob, message: string): Promise<void> {
 }
 
 export async function jobStillWanted(job: VideoJob): Promise<boolean> {
+  if (job.kind === "sound") return true;
   return job.kind === "take" ? takeExists(job) : Boolean(job.export_id);
 }
 

@@ -1,6 +1,10 @@
 import "server-only";
 
-import { createFalMergeProvider, createFalProvider } from "@/lib/ai/video/providers/fal";
+import {
+  createFalMergeProvider,
+  createFalProvider,
+  createFalSoundProvider,
+} from "@/lib/ai/video/providers/fal";
 import { createHappyWanProvider } from "@/lib/ai/video/providers/happywan";
 import type { VideoProvider } from "@/lib/ai/video/providers/types";
 import { advanceEpisodeRuns } from "@/lib/episode-runs/advance";
@@ -45,6 +49,7 @@ const providers: Record<JobProvider, VideoProvider> = {
   happywan: createHappyWanProvider({ signUrl }),
   fal: createFalProvider(falDeps),
   "fal-merge": createFalMergeProvider(falDeps),
+  "fal-sound": createFalSoundProvider(falDeps),
 };
 
 function limitFromEnv(name: string, fallback: number): number {

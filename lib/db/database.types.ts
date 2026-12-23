@@ -693,6 +693,7 @@ export type Database = {
           runtime_seconds: number | null;
           reference_style: string | null;
           restyle_cascade: Json | null;
+          bible?: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -709,6 +710,7 @@ export type Database = {
           runtime_seconds?: number | null;
           reference_style?: string | null;
           restyle_cascade?: Json | null;
+          bible?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -725,6 +727,7 @@ export type Database = {
           runtime_seconds?: number | null;
           reference_style?: string | null;
           restyle_cascade?: Json | null;
+          bible?: Json | null;
           created_at?: string;
           updated_at?: string;
         };

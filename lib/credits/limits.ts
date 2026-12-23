@@ -64,7 +64,7 @@ export async function getMonthSpendUsd(userId: string): Promise<number> {
   }
 }
 
-/** Video dollars for an episode, including takes that were later deleted. */
+/** Video and sound dollars for an episode, including takes that were later deleted. */
 export async function getEpisodeSpendUsd(episodeId: string): Promise<number> {
   const db = createAdminClient();
   const { data: scenes, error: sceneError } = await db
@@ -73,18 +73,18 @@ export async function getEpisodeSpendUsd(episodeId: string): Promise<number> {
     .eq("episode_id", episodeId);
   if (sceneError) throw new Error(sceneError.message);
   const sceneIds = (scenes ?? []).map((scene) => scene.id as string);
-  if (!sceneIds.length) return 0;
-  const { data, error } = await db
-    .from("video_jobs")
-    .select("estimate_usd, actual_usd")
-    .eq("kind", "take")
-    .neq("state", "failed")
-    .in("params->>sceneId", sceneIds);
-  if (error) {
+  const jobs = () =>
+    db.from("video_jobs").select("estimate_usd, actual_usd").neq("state", "failed");
+  const results = await Promise.all([
+    ...(sceneIds.length ? [jobs().eq("kind", "take").in("params->>sceneId", sceneIds)] : []),
+    jobs().eq("kind", "sound").eq("params->>episodeId", episodeId),
+  ]);
+  for (const { error } of results) {
+    if (!error) continue;
     if (isMissingTable(error)) return 0;
     throw new Error(`Could not check this episode's spending: ${error.message}`);
   }
-  return (data ?? []).reduce((sum, job) => sum + Number(job.actual_usd ?? job.estimate_usd), 0);
+  return results.flatMap((result) => result.data ?? []).reduce((sum, job) => sum + Number(job.actual_usd ?? job.estimate_usd), 0);
 }
 
 export class SpendLimitError extends Error {}

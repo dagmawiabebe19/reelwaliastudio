@@ -22,11 +22,11 @@ export type JobState =
   | "succeeded"
   | "failed";
 
-export type JobProvider = "happywan" | "fal" | "fal-merge";
+export type JobProvider = "happywan" | "fal" | "fal-merge" | "fal-sound";
 
 export interface VideoJob {
   id: string;
-  kind: "take" | "export";
+  kind: "take" | "export" | "sound";
   take_id: string | null;
   export_id: string | null;
   user_id: string;
@@ -93,7 +93,7 @@ const STALE_CLAIM_MS = 10 * MINUTE;
 const EXPIRY_MS = 24 * 60 * MINUTE;
 const CHECK_CONCURRENCY = 5;
 
-const PROVIDERS: JobProvider[] = ["happywan", "fal", "fal-merge"];
+const PROVIDERS: JobProvider[] = ["happywan", "fal", "fal-merge", "fal-sound"];
 
 export function createEngine(deps: EngineDeps) {
   const now = deps.now ?? Date.now;

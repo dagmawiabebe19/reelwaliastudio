@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
 import { EmptyState } from "@/components/ui/EmptyState";
+import type { OutlineEpisode } from "@/lib/episode-plan/series";
 import type { EpisodeStatus } from "@/lib/db/types";
 
 export type EpisodeCardData = {
@@ -30,6 +31,8 @@ interface EpisodesSectionProps {
   seriesId: string;
   activeEpisodes: EpisodeCardData[];
   archivedEpisodes: EpisodeCardData[];
+  /** The whole season as first planned. Episodes already made are skipped. */
+  outline: OutlineEpisode[];
 }
 
 function formatDate(iso: string) {
@@ -43,11 +46,15 @@ export function EpisodesSection({
   seriesId,
   activeEpisodes,
   archivedEpisodes,
+  outline,
 }: EpisodesSectionProps) {
   const router = useRouter();
   const [showArchived, setShowArchived] = useState(false);
   const [pending, startTransition] = useTransition();
   const episodes = showArchived ? archivedEpisodes : activeEpisodes;
+
+  const made = activeEpisodes.length + archivedEpisodes.length;
+  const upcoming = outline.map((episode, i) => ({ ...episode, number: i + 1 })).slice(made);
 
   function createBlank() {
     const formData = new FormData();
@@ -117,6 +124,31 @@ export function EpisodesSection({
           ))}
         </ul>
       )}
+      {!showArchived && upcoming.length ? (
+        <section>
+          <h2 className="mb-2 text-base font-semibold text-foreground">Next episodes</h2>
+          <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+            {upcoming.map((episode, index) => (
+              <li key={episode.number} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium text-foreground">
+                    {episode.number}. {episode.title}
+                  </p>
+                  <p className="text-sm text-muted">{episode.logline}</p>
+                </div>
+                {index === 0 ? (
+                  <Link
+                    href={`/new?series=${seriesId}&episode=${episode.number}`}
+                    className="focus-ring studio-btn studio-btn-secondary shrink-0"
+                  >
+                    Write it
+                  </Link>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
       <div className="flex flex-wrap gap-4 text-sm text-muted">
         <button
           type="button"

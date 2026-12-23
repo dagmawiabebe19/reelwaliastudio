@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { ChevronRight, Loader2 } from "lucide-react";
+import { IdeaBox } from "@/components/home/IdeaBox";
 import { EpisodeThumbnail } from "@/components/home/EpisodeThumbnail";
 import { usePollWhilePending } from "@/hooks/usePollWhilePending";
 import type { HomeDashboardData } from "@/lib/dashboard/home-data";
 
-export type HomeShow = { id: string; title: string };
+export type HomeShow = { id: string; title: string; poster: string | null };
 
 export function HomeDashboard({
   recentEpisodes,
@@ -21,16 +22,7 @@ export function HomeDashboard({
 
   return (
     <div className="space-y-8">
-      <section className="rounded-xl border border-border bg-surface p-6">
-        <h1 className="font-display text-3xl tracking-tight text-foreground">Make an episode</h1>
-        <p className="mt-1 max-w-xl text-sm text-muted">
-          Paste an idea or a script. You approve the script and cast, then the cost. The Studio does
-          the rest and gives you a finished video to download.
-        </p>
-        <Link href="/new" className="focus-ring studio-btn studio-btn-primary mt-4">
-          New episode
-        </Link>
-      </section>
+      <IdeaBox />
 
       {recentEpisodes.length ? (
         <section>
@@ -83,15 +75,21 @@ export function HomeDashboard({
 
 export function ShowList({ shows }: { shows: HomeShow[] }) {
   return (
-    <ul className="grid gap-2 sm:grid-cols-2">
+    <ul className="grid grid-cols-3 gap-3 lg:grid-cols-6">
       {shows.map((show) => (
         <li key={show.id}>
           <Link
             href={`/series/${show.id}`}
-            className="focus-ring flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-foreground hover:bg-surface-elevated"
+            className="focus-ring group block rounded-lg text-foreground"
           >
-            <span className="truncate font-medium">{show.title}</span>
-            <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+            <EpisodeThumbnail
+              url={show.poster}
+              initial={show.title.trim().charAt(0).toUpperCase() || "S"}
+              className="aspect-[3/4] w-full !text-4xl"
+            />
+            <span className="mt-2 block truncate text-sm font-medium group-hover:text-accent">
+              {show.title}
+            </span>
           </Link>
         </li>
       ))}

@@ -14,6 +14,7 @@ import {
   EpisodesSection,
   type EpisodeCardData,
 } from "@/components/series/episodes/EpisodesSection";
+import type { OutlineEpisode } from "@/lib/episode-plan/series";
 import type { Orientation, SeriesStatus } from "@/lib/db/types";
 import type { ChatMessageData } from "@/components/series/copilot/CopilotPane";
 import type { CharacterSheetCardData, EpisodeOption, IngredientCardData } from "@/lib/production/types";
@@ -40,6 +41,7 @@ interface SeriesWorkspaceProps {
     reference_style?: string | null;
     restyle_cascade?: Json | null;
   };
+  outline: OutlineEpisode[];
   stats: {
     episodeCount: number;
   };
@@ -76,6 +78,7 @@ interface SeriesWorkspaceProps {
 
 export function SeriesWorkspace({
   series,
+  outline,
   stats,
   counts,
   ingredients,
@@ -193,6 +196,7 @@ export function SeriesWorkspace({
 
       {tab === "episodes" ? (
         <EpisodesSection
+          outline={outline}
           seriesId={series.id}
           activeEpisodes={activeEpisodes}
           archivedEpisodes={archivedEpisodes}

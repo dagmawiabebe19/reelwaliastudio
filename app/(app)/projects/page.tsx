@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { ShowList } from "@/components/home/HomeDashboard";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { listProjects } from "@/lib/db/projects";
 import { listAllSeries } from "@/lib/db/series";
 
 export default async function ShowsPage() {
   const [shows, projects] = await Promise.all([listAllSeries(), listProjects()]);
+  const posters = await getShowPosters(shows.map((show) => show.id)).catch(
+    () => new Map<string, string>(),
+  );
 
   return (
     <section>
@@ -13,15 +17,15 @@ export default async function ShowsPage() {
         title="Shows"
         actions={
           <Link href="/new" className="focus-ring studio-btn studio-btn-primary">
-            New episode
+            Make a new series
           </Link>
         }
       />
       {shows.length ? (
-        <ShowList shows={shows.map(({ id, title }) => ({ id, title }))} />
+        <ShowList shows={shows.map(({ id, title }) => ({ id, title, poster: posters.get(id) ?? null }))} />
       ) : (
         <p className="text-sm text-muted">
-          No shows yet. Press New episode and give your first show a name.
+          No shows yet. Press Make a new series and tell your idea.
         </p>
       )}
       {projects.length ? (

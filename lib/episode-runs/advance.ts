@@ -11,6 +11,7 @@ import {
   type RunItem,
 } from "@/lib/episode-runs/decide";
 import { claimActiveRuns, updateRun } from "@/lib/episode-runs/store";
+import { keepFirst, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { startFilm } from "@/lib/export/start-film";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { takeCreditReference } from "@/lib/video-jobs/settle";
@@ -36,12 +37,13 @@ export async function chooseTake(sceneId: string, takeId: string): Promise<void>
   if (clearError) throw new Error(clearError.message);
 }
 
-/** Queue the same shot once more from its saved snapshot. The failed try was already refunded. */
-async function retryTake(run: EpisodeRun, item: RunItem): Promise<string> {
+/** Queue the same shot once more from its saved snapshot, with a correction if the first one was weak. */
+async function makeAgain(run: EpisodeRun, item: RunItem, fix?: string): Promise<string> {
   const db = createAdminClient();
   const old = await findVideoJob("take_id", item.takeId!);
   if (!old) throw new Error("The first try could not be found.");
-  const params = old.params as TakeJobParams;
+  const saved = old.params as TakeJobParams;
+  const params = fix ? { ...saved, prompt: `${saved.prompt}\n\nImportant: ${fix}` } : saved;
   await assertWithinLimits({
     userId: run.user_id,
     episodeId: run.episode_id,
@@ -109,6 +111,62 @@ async function retryTake(run: EpisodeRun, item: RunItem): Promise<string> {
   }
 }
 
+async function getCheck(takeId: string): Promise<ClipCheck | null> {
+  const { data, error } = await createAdminClient()
+    .from("clip_checks")
+    .select("*")
+    .eq("take_id", takeId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as ClipCheck | null;
+}
+
+/** Look at a finished clip's quality check. Returns true while there is something to wait for. */
+async function reviewItem(
+  run: EpisodeRun,
+  items: RunItem[],
+  item: RunItem,
+  readyAt: string,
+): Promise<boolean> {
+  const [check, job] = await Promise.all([
+    getCheck(item.takeId!),
+    findVideoJob("take_id", item.takeId!),
+  ]);
+  const spent = items.reduce((sum, other) => sum + (other.remadeUsd ?? 0), 0);
+  const clipUsd = Number(job?.estimate_usd ?? Infinity);
+  const verdict = reviewClip({
+    check,
+    readyAt,
+    now: Date.now(),
+    remade: Boolean(item.remade),
+    allowanceLeftUsd: Number(run.remake_usd ?? 0) - spent,
+    clipUsd,
+  });
+  if (verdict === "wait") return true;
+  if (verdict === "accept") {
+    if (item.fallbackTakeId && keepFirst(await getCheck(item.fallbackTakeId), check)) {
+      item.takeId = item.fallbackTakeId;
+      item.fallbackTakeId = null;
+      await updateRun(run.id, { items });
+    }
+    return false;
+  }
+  const first = item.takeId;
+  // Saved before anything is queued, so a crash can never lead to a second remake.
+  Object.assign(item, { remade: true, retried: true, remadeUsd: clipUsd, fallbackTakeId: first });
+  await updateRun(run.id, { items });
+  try {
+    item.takeId = await makeAgain(run, item, check?.fix || check?.problems.join(" "));
+    await updateRun(run.id, { items });
+    return true;
+  } catch (error) {
+    // Over a limit, for example. The first clip is still usable.
+    console.error("[episode-runs] remake could not start", error);
+    item.takeId = first;
+    return false;
+  }
+}
+
 async function advanceMaking(run: EpisodeRun): Promise<void> {
   const db = createAdminClient();
   const items = run.items.map((item) => ({ ...item }));
@@ -118,7 +176,7 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
   for (const item of items) {
     const [{ data: take, error }, job] = item.takeId
       ? await Promise.all([
-          db.from("takes").select("status, error_message").eq("id", item.takeId).maybeSingle(),
+          db.from("takes").select("status, error_message, updated_at").eq("id", item.takeId).maybeSingle(),
           findVideoJob("take_id", item.takeId),
         ])
       : [{ data: null, error: null }, null];
@@ -130,13 +188,23 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
       job as unknown as { state: string; last_error: string | null } | null,
     );
     if (decision.state === "waiting") waiting = true;
+    if (decision.state === "ready" && (await reviewItem(run, items, item, take!.updated_at as string))) {
+      waiting = true;
+    }
+    if (decision.state === "failed" && item.fallbackTakeId) {
+      // The remake didn't work out, so use the first clip.
+      item.takeId = item.fallbackTakeId;
+      item.fallbackTakeId = null;
+      await updateRun(run.id, { items });
+      continue;
+    }
     if (decision.state === "failed") failed.push({ title: item.title, error: decision.error });
     if (decision.state === "retry") {
       // Saved before anything is queued, so a crash can never lead to a third try.
       item.retried = true;
       await updateRun(run.id, { items });
       try {
-        item.takeId = await retryTake(run, item);
+        item.takeId = await makeAgain(run, item);
         waiting = true;
         await updateRun(run.id, { items });
       } catch (failure) {

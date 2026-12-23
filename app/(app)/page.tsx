@@ -1,6 +1,7 @@
 import { HomeDashboard } from "@/components/home/HomeDashboard";
 import { requireUser } from "@/lib/auth/getUser";
 import { getHomeDashboardData } from "@/lib/dashboard/home-data";
+import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { listAllSeries } from "@/lib/db/series";
 
 export default async function HomePage() {
@@ -13,14 +14,21 @@ export default async function HomePage() {
       });
       return { recentEpisodes: [], generatingTakes: [] };
     }),
-    listAllSeries().catch(() => []),
+    listAllSeries()
+      .catch(() => [])
+      .then(async (all) => ({
+        all,
+        posters: await getShowPosters(all.slice(0, 6).map((show) => show.id)).catch(
+          () => new Map<string, string>(),
+        ),
+      })),
   ]);
 
   return (
     <HomeDashboard
       recentEpisodes={data.recentEpisodes}
       generatingTakes={data.generatingTakes}
-      shows={shows.map(({ id, title }) => ({ id, title }))}
+      shows={shows.all.map(({ id, title }) => ({ id, title, poster: shows.posters.get(id) ?? null }))}
     />
   );
 }

@@ -4,13 +4,20 @@ import type { RunStatus } from "@/lib/episode-runs/decide";
 export type MakeStatus = {
   run: { status: RunStatus; message: string | null; createdAt: string } | null;
   joining: boolean;
+  /** What the final step is doing right now. */
+  finishing: "sound" | "mixing" | null;
   joinError: string | null;
-  film: { id: string; watchUrl: string; downloadUrl: string; outdated: boolean } | null;
+  film: { id: string; watchUrl: string; downloadUrl: string; outdated: boolean; note: string | null } | null;
   shots: number;
   finished: number;
   running: number;
   seconds: number;
+  /** Clips, music, room sound and quality checks. */
   costUsd: number;
+  /** Only spent if a clip fails its quality check. */
+  remakeUsd: number;
+  /** Quality checks for the clips in use. */
+  checks: { checking: number; done: number; remaking: string[]; notes: Array<{ title: string; problems: string[] }> };
   problems: Array<{ title: string; reason: string }>;
   pictures: {
     costUsd: number;

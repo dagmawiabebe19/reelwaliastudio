@@ -63,6 +63,7 @@ export async function updateSeries(
       | "thumbnail_asset_id"
       | "reference_style"
       | "restyle_cascade"
+      | "bible"
     >
   >,
 ): Promise<Series> {

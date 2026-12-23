@@ -64,7 +64,7 @@ export function Sidebar({
           onClick={onNavigate}
           className="focus-ring studio-btn studio-btn-primary mb-4 w-full"
         >
-          New episode
+          Make a new series
         </Link>
         {navItems.map((item) => {
           const active = isNavActive(pathname, item.href);

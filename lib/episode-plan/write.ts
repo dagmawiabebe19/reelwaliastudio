@@ -12,81 +12,138 @@ import { listIngredientsBySeries } from "@/lib/db/ingredients";
 import { listPriorEpisodeSummaries } from "@/lib/db/episodes";
 import { getSeries } from "@/lib/db/series";
 import { getSeriesMemoryMarkdown } from "@/lib/db/series-memory";
-import { normalizePlan, parsePlanJson, type EpisodePlan } from "@/lib/episode-plan/plan";
+import {
+  applyReview,
+  normalizePlan,
+  parsePlanJson,
+  storyProblems,
+  type EpisodePlan,
+} from "@/lib/episode-plan/plan";
+import { toBible } from "@/lib/episode-plan/series";
+import { assertSeriesBuilderReady } from "@/lib/film/store";
 
 export const MAX_SCRIPT_CHARS = 30_000;
-const MAX_OUTPUT_TOKENS = 8000;
+const MAX_OUTPUT_TOKENS = 10_000;
 
-const SYSTEM = `You plan short AI-made drama episodes. Turn the user's idea or script into a plan one person can film with an AI video model that makes 5 to 20 second clips with speech and sound.
+const SYSTEM = `You are the whole creative team of a hit vertical microdrama studio: writer, director, cinematographer, production designer, costume designer, sound designer, colorist and composer. Turn the user's idea or script into an episode one person can make with an AI video model that films 5 to 20 second clips with speech and sound.
 
 Answer with one JSON object and nothing else:
-{"title": string, "logline": string,
- "cast": [{"name": string, "description": string, "voice": string}],
+{"showTitle": string, "title": string, "logline": string,
+ "adaptation": {"hook": string, "cliffhanger": string, "kept": [string], "changed": [string]},
+ "bible": {"look": string, "grade": "natural"|"warm"|"cool"|"moody"|"vivid", "music": string, "sound": string, "outline": [{"title": string, "logline": string}]},
+ "cast": [{"name": string, "description": string, "wardrobe": string, "voice": string}],
  "places": [{"name": string, "description": string}],
- "shots": [{"title": string, "seconds": number, "people": [string], "place": string, "prompt": string}]}
+ "shots": [{"title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
 
-Story
-- If it is a script, keep its story and its dialogue. If it is an idea, write the episode: hook in the first 3 seconds, one clear conflict, a cliffhanger at the end.
+Stay true to the source
+- Always rewrite the idea or script into a stronger microdrama, but it must still be the user's story: same premise, same main characters and names, same relationships, same key events, same tone and message.
+- Keep the user's best lines of dialogue. Tighten the rest. Never swap the setting, culture or genre, and never add a twist that contradicts the source.
+- If the source is longer than one episode, use only its opening part here and put the rest in the outline.
+- kept: 2 to 5 short plain lines on what you kept. changed: 2 to 5 short plain lines on what you changed and why.
+
+Microdrama shape
+- Hook: the first 3 seconds show a shocking, intimate or dangerous moment already happening. No greetings, no scenery, no waking up.
+- Rising tension: every shot raises the stakes, reveals something or turns the power around. Show what the hero wants and what they lose.
+- Turn: one reversal or reveal near three quarters through.
+- Cliffhanger: stop on the most unbearable second, with a question the viewer must have answered. Never resolve it.
+- hook and cliffhanger in "adaptation": one plain sentence each.
 - Total length 60 to 90 seconds, unless the user asks for another length. Use 4 to 8 shots of 10 to 20 seconds. Never many tiny clips.
 - Keep to 1 or 2 places and at most 4 people. Keep shots in the same place next to each other.
-- About 2 spoken words per second at most.
+- About 2 spoken words per second at most. Short lines people would really say.
+
+The show's bible
+- look: camera, lens, light, colour palette and production design in under 60 words. It is repeated in every shot, so no people or events.
+- music: instruments, tempo and how the score builds, in under 40 words. No artist or song names.
+- sound: the show's sound world in under 25 words.
+- outline: 6 to 10 episodes. Episode 1 is this one. Each logline is one or two sentences and ends on its own hook. Follow the source.
+- If the show already has a bible, follow it and return "bible": {}. showTitle is only for a new show: 1 to 5 words.
 
 Cast and places
 - Reuse the existing cast and places whenever they fit, with exactly the same names. Only add someone or somewhere new when the story needs it.
 - description of a person: age, gender, ethnicity, face, hair, build. Only how they look. Characters must be adults unless the script says otherwise.
+- wardrobe: one exact outfit with colours and fabrics that says who they are, in under 20 words. Existing cast keep what they already wear, word for word, unless the story changes it.
 - voice: pitch, pace and accent in under 12 words.
 - description of a place: what the empty room or location looks like, with light and colours. No people.
 - Give people short distinct first names and places short distinct names.
 
 Each shot prompt (this is all the video model sees)
 - Under 1500 characters. Present tense. Use each person's and the place's exact name.
-- Say what each person wears, in the same words in every shot, so clothes don't change.
+- Say what each person wears, using the wardrobe words exactly, in every shot.
 - Describe action in order, camera framing and movement, light and mood. A shot may contain 2 or 3 camera angles.
 - Write speech as: Name says "words". When someone speaks, repeat their voice description in the same words each time.
-- Include sound effects and room sound. No background music. No on-screen text or captions.
+- Include sound effects and room sound. No background music: the score is added later across the whole episode. No on-screen text or captions.
 - Never refer to other shots or earlier events by "again" or "same as before".`;
 
-/** Paid (a few cents): ask the AI for a plan. Charged once, and only if it answers. */
-export async function writeEpisodePlan(input: {
-  userId: string;
-  source: string;
-  seriesId: string | null;
-  film: boolean;
-}): Promise<{ plan: EpisodePlan; usd: number }> {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
-  if (!apiKey) throw new Error("Writing needs ANTHROPIC_API_KEY.");
+const REVIEW_SYSTEM = `You are a tough story editor for hit vertical microdramas. You get the user's source and a finished shot plan. Fix what is weak. Leave good shots alone.
 
-  const [series, ingredients, memory, prior] = input.seriesId
+Check, in this order
+1. Faithful: same premise, main characters, relationships and key events as the source. Undo anything that drifts from it.
+2. Hook: the first 3 seconds grab a stranger who is scrolling.
+3. Rising tension: no shot repeats, explains or stalls.
+4. Cliffhanger: the last second leaves a question unanswered.
+5. Dialogue: short, natural, and it fits the seconds. About 2 words per second.
+6. Continuity: clothes, voices, place names and who is present all agree, and each prompt makes sense alone.
+7. The listed problems found by the software.
+
+Answer with one JSON object and nothing else:
+{"fixes": [string], "adaptation": {"hook": string, "cliffhanger": string},
+ "shots": [{"number": number, "title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
+- shots: only the ones you rewrote, complete, numbered as in the plan. Use only people and places already in the plan. Seconds 5 to 20. Prompts under 1500 characters.
+- fixes: one short plain sentence per change, for someone who is not a filmmaker.
+- If nothing needs fixing, return {"fixes": [], "shots": []}.`;
+
+type Known = { people: string[]; places: string[] };
+
+/** Everything the writer should know about the show. */
+async function loadShow(seriesId: string | null, film: boolean) {
+  const [series, ingredients, memory, prior] = seriesId
     ? await Promise.all([
-        getSeries(input.seriesId),
-        listIngredientsBySeries(input.seriesId),
-        getSeriesMemoryMarkdown(input.seriesId),
-        listPriorEpisodeSummaries(input.seriesId, 1_000_000),
+        getSeries(seriesId),
+        listIngredientsBySeries(seriesId),
+        getSeriesMemoryMarkdown(seriesId),
+        listPriorEpisodeSummaries(seriesId, 1_000_000),
       ])
     : [null, [], "", []];
   const people = ingredients.filter((item) => item.kind === "character");
   const places = ingredients.filter((item) => item.kind === "location");
   const describe = (items: typeof ingredients) =>
-    items.map((item) => `- ${item.name}: ${(item.description ?? "").slice(0, 500)}`).join("\n") ||
+    items.map((item) => `- ${item.name}: ${(item.description ?? "").slice(0, 900)}`).join("\n") ||
     "(none yet)";
-
+  const bible = toBible(series?.bible);
   const context = [
     series ? `Show: ${series.title}` : "This is a new show.",
-    input.film ? "Format: wide 16:9 film." : "Format: vertical 9:16 for phones. Frame people close.",
+    film ? "Format: wide 16:9 film." : "Format: vertical 9:16 for phones. Frame people close.",
+    bible.look ? `The show's bible:\n${JSON.stringify(bible)}` : "The show has no bible yet.",
     series?.brief_markdown ? `Show notes:\n${series.brief_markdown.slice(0, 4000)}` : "",
     memory ? `What to remember:\n${memory.slice(0, 4000)}` : "",
     prior.length ? `Earlier episodes:\n${JSON.stringify(prior).slice(0, 6000)}` : "",
     `Existing cast:\n${describe(people)}`,
     `Existing places:\n${describe(places)}`,
-    `Idea or script:\n<source>\n${input.source}\n</source>`,
   ]
     .filter(Boolean)
     .join("\n\n");
+  const known: Known = {
+    people: people.map((item) => item.name),
+    places: places.map((item) => item.name),
+  };
+  return { context, known };
+}
+
+/** Paid (a few cents). Charged once, and only if it answers. */
+async function askWriter(input: {
+  userId: string;
+  job: string;
+  system: string;
+  context: string;
+}): Promise<{ answer: string; usd: number }> {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) throw new Error("Writing needs ANTHROPIC_API_KEY.");
+  await assertSeriesBuilderReady();
 
   // Reserve for the longest possible answer; only what is used is charged.
   const reserve = usdToCredits(
     copilotTurnUsdFromUsage(DEFAULT_ANTHROPIC_MODEL, {
-      input_tokens: Math.ceil((SYSTEM.length + context.length) / 3),
+      input_tokens: Math.ceil((input.system.length + input.context.length) / 3),
       output_tokens: MAX_OUTPUT_TOKENS,
     }),
   );
@@ -94,13 +151,13 @@ export async function writeEpisodePlan(input: {
   const answer = await withCredits(
     input.userId,
     reserve,
-    `episode-plan:${crypto.randomUUID()}`,
+    `${input.job}:${crypto.randomUUID()}`,
     async () => {
       const response = await new Anthropic({ apiKey }).messages.create({
         model: DEFAULT_ANTHROPIC_MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
-        system: SYSTEM,
-        messages: [{ role: "user", content: context }],
+        system: input.system,
+        messages: [{ role: "user", content: input.context }],
       });
       usd = copilotTurnUsdFromUsage(DEFAULT_ANTHROPIC_MODEL, response.usage);
       const result = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
@@ -113,12 +170,53 @@ export async function writeEpisodePlan(input: {
       };
     },
   );
+  return { answer, usd };
+}
+
+/** Rewrite an idea or script as a microdrama episode, with the show's style if it has none. */
+export async function writeEpisodePlan(input: {
+  userId: string;
+  source: string;
+  seriesId: string | null;
+  film: boolean;
+}): Promise<{ plan: EpisodePlan; usd: number }> {
+  const { context, known } = await loadShow(input.seriesId, input.film);
+  const { answer, usd } = await askWriter({
+    userId: input.userId,
+    job: "episode-plan",
+    system: SYSTEM,
+    context: `${context}\n\nIdea or script:\n<source>\n${input.source}\n</source>`,
+  });
   if (!answer) throw new Error("This is too long for one episode. Paste one episode at a time.");
-  return {
-    plan: normalizePlan(parsePlanJson(answer), {
-      people: people.map((item) => item.name),
-      places: places.map((item) => item.name),
-    }),
-    usd,
-  };
+  return { plan: normalizePlan(parsePlanJson(answer), known), usd };
+}
+
+/** A second, separate read by a story editor. It returns only the shots it changed. */
+export async function reviewEpisodePlan(input: {
+  userId: string;
+  source: string;
+  seriesId: string | null;
+  film: boolean;
+  plan: unknown;
+}): Promise<{ plan: EpisodePlan; fixes: string[]; usd: number }> {
+  const { context, known } = await loadShow(input.seriesId, input.film);
+  const plan = normalizePlan(input.plan, known);
+  const { bible, ...story } = plan;
+  const shots = plan.shots.map((shot, index) => ({ number: index + 1, ...shot }));
+  const { answer, usd } = await askWriter({
+    userId: input.userId,
+    job: "episode-review",
+    system: REVIEW_SYSTEM,
+    context: [
+      context,
+      bible.look ? `The new show's look: ${bible.look}` : "",
+      `The user's source:\n<source>\n${input.source}\n</source>`,
+      `The plan:\n${JSON.stringify({ ...story, shots })}`,
+      `Problems found by the software:\n${storyProblems(plan).map((p) => `- ${p}`).join("\n") || "(none)"}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  });
+  if (!answer) throw new Error("The story check did not finish.");
+  return { ...applyReview(plan, parsePlanJson(answer), known), usd };
 }

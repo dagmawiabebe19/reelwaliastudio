@@ -10,6 +10,8 @@ import { getLatestRun } from "@/lib/episode-runs/store";
 import { planEpisodeRun } from "@/lib/episode-runs/start";
 import type { MakeStatus } from "@/lib/episode-runs/status";
 import { listChosenClips } from "@/lib/export/start-film";
+import type { ClipCheck } from "@/lib/film/clip-review";
+import { getFinish } from "@/lib/film/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseUuid } from "@/lib/validation/uuid";
 import { runVideoJobsFromPage } from "@/lib/video-jobs";
@@ -40,6 +42,17 @@ export async function GET(
       getMonthSpendUsd(userId),
     ]);
 
+    // Before the migration there is nothing to show, and the page still works.
+    const finish = film ? await getFinish(film.id) : null;
+    const runItems = run?.status === "making" ? run.items : [];
+    const chosenIds = chosen.map((take) => take.id);
+    const checkIds = [...new Set([...chosenIds, ...runItems.flatMap((item) => item.takeId ?? [])])];
+    const { data: checkRows } = checkIds.length
+      ? await createAdminClient().from("clip_checks").select("*").in("take_id", checkIds)
+      : { data: [] };
+    const checks = (checkRows ?? []) as ClipCheck[];
+    const titles = new Map((run?.items ?? []).map((item) => [item.takeId, item.title]));
+
     const active = run?.status === "making" || run?.status === "joining";
     if (active || film?.status === "pending" || plan.running.length) {
       after(() => runVideoJobsFromPage());
@@ -61,6 +74,7 @@ export async function GET(
             watchUrl: watch.data.signedUrl,
             downloadUrl: download.data.signedUrl,
             // A clip was swapped after this version was joined.
+            note: finish?.note ?? null,
             outdated: chosen.some((take) => take.updated_at > film.created_at),
           };
         }
@@ -71,12 +85,29 @@ export async function GET(
       run: run ? { status: run.status, message: run.message, createdAt: run.created_at } : null,
       joining: film?.status === "pending",
       joinError: film?.status === "failed" ? film.error_message : null,
+      finishing:
+        film?.status === "pending" && finish
+          ? finish.status === "mixing"
+            ? "mixing"
+            : "sound"
+          : null,
+      checks: {
+        checking: checks.filter((check) => check.status === "checking").length,
+        done: checks.filter((check) => check.status !== "checking").length,
+        remaking: runItems
+          .filter((item) => item.remade && item.fallbackTakeId && !checks.some((c) => c.take_id === item.takeId))
+          .map((item) => item.title),
+        notes: checks
+          .filter((check) => check.serious && chosenIds.includes(check.take_id))
+          .map((check) => ({ title: titles.get(check.take_id) ?? "A clip", problems: check.problems })),
+      },
       film: filmUrls,
       shots: plan.shotCount,
       finished: plan.finished,
       running: plan.running.length,
       seconds: plan.seconds,
       costUsd: plan.totalUsd,
+      remakeUsd: plan.remakeUsd,
       problems: plan.problems,
       pictures: {
         costUsd: picturesUsd(pictures),

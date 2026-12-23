@@ -1,3 +1,5 @@
+import type { FilmFinishPlan } from "@/lib/film/sound-plan";
+
 export type StoredReference = { label: string; bucket: string; storagePath: string };
 
 /** Everything needed to run a shot later, with no logged-in user. */
@@ -12,6 +14,8 @@ export interface TakeJobParams {
 }
 
 export interface ExportJobParams {
+  /** Score, room sound and colour to add once the clips are joined. */
+  finish?: FilmFinishPlan;
   episodeId: string;
   episodeTitle: string;
   clips: Array<{ bucket: string; storagePath: string; durationSeconds: number; hasAudio: boolean }>;

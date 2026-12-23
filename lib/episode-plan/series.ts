@@ -1,0 +1,34 @@
+import { GRADES, toGrade, type Grade } from "@/lib/film/sound-plan";
+
+/** A show's look, music and sound, decided once and reused by every episode. Pure code. */
+export type OutlineEpisode = { title: string; logline: string };
+export type SeriesBible = {
+  /** Camera, light, colour and production design, in words the video model understands. */
+  look: string;
+  grade: Grade;
+  music: string;
+  sound: string;
+  outline: OutlineEpisode[];
+};
+
+export const EMPTY_BIBLE: SeriesBible = { look: "", grade: "natural", music: "", sound: "", outline: [] };
+export const MAX_OUTLINE = 12;
+export { GRADES };
+
+const text = (value: unknown, max: number) =>
+  typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+/** Clean untrusted input: the database, the AI's answer, or the page's edited copy. */
+export function toBible(raw: unknown): SeriesBible {
+  const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    look: text(input.look, 600),
+    grade: toGrade(input.grade),
+    music: text(input.music, 400),
+    sound: text(input.sound, 300),
+    outline: (Array.isArray(input.outline) ? input.outline : [])
+      .slice(0, MAX_OUTLINE)
+      .map((item) => ({ title: text(item?.title, 120), logline: text(item?.logline, 400) }))
+      .filter((item) => item.title || item.logline),
+  };
+}
