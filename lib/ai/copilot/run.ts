@@ -963,16 +963,17 @@ export async function runCopilotStream(input: {
 
       throwIfAborted(input.abortSignal);
 
+      // Keep every earlier step, or the assistant forgets what it already made and repeats it.
+      messages.push(
+        { role: "assistant", content: response.content },
+        { role: "user", content: toolResults },
+      );
       response = await streamAnthropicTurn({
         client,
         model,
         system,
         tools: COPILOT_TOOLS,
-        messages: [
-          ...messages,
-          { role: "assistant", content: response.content },
-          { role: "user", content: toolResults },
-        ],
+        messages,
         abortSignal: input.abortSignal,
         billing,
         onText: (text) => {

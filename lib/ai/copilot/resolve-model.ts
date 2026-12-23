@@ -6,7 +6,7 @@ import {
   isAnthropicModelId,
 } from "@/lib/ai/anthropic-models";
 
-/** Request model wins when valid; else ANTHROPIC_MODEL env; else default Opus 4.8. */
+/** Request model wins when valid; else ANTHROPIC_MODEL env; else the default. */
 export function resolveCopilotModel(modelId?: string | null): string {
   if (modelId && isAnthropicModelId(modelId)) {
     return modelId;

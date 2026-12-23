@@ -41,7 +41,8 @@ export async function streamAnthropicTurn(input: {
   const stream = input.client.messages.stream(
     {
       model: input.model,
-      max_tokens: 4096,
+      // The newest models always think first, and thinking counts toward this limit.
+      max_tokens: 16_000,
       system: buildCachedSystemParam(input.system),
       tools: input.tools,
       messages: input.messages,
