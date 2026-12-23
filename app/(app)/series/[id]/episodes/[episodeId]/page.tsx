@@ -4,6 +4,9 @@ import { getSessionUser } from "@/lib/auth/getUser";
 import { loadEpisodeStudioPageData } from "@/lib/episode/load-studio-page";
 import { shouldShowOnboarding } from "@/lib/onboarding/status";
 
+/** Pictures and clips are started from here and finish after the reply is sent. */
+export const maxDuration = 300;
+
 interface EpisodeStoryboardPageProps {
   params: Promise<{ id: string; episodeId: string }>;
 }

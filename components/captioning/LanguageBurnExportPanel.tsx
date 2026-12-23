@@ -19,7 +19,6 @@ interface LanguageBurnExportPanelProps {
   readyLangs: string[];
   exports: CaptionBurnedExportRow[];
   perLangCredits: number;
-  preset: string;
 }
 
 function statusLabel(status: string): string {
@@ -43,7 +42,6 @@ export function LanguageBurnExportPanel({
   readyLangs,
   exports: initialExports,
   perLangCredits,
-  preset,
 }: LanguageBurnExportPanelProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -123,14 +121,11 @@ export function LanguageBurnExportPanel({
       <div className="flex items-center gap-2">
         <Clapperboard className="h-4 w-4 text-foreground" />
         <h3 className="font-display text-base text-foreground">
-          Burned-in {BURN_EXPORT_RESOLUTION} exports (per language)
+          Captioned videos in other languages ({BURN_EXPORT_RESOLUTION})
         </h3>
       </div>
       <p className="mt-2 text-sm text-muted">
-        Render a downloadable MP4 with captions burned in for each selected language.
-        Uses fal <code className="text-xs">veed/subtitles</code> with the same lower-third
-        style as the English social burn. One fal job per language. Already-rendered
-        languages whose video + cues are unchanged download immediately.
+        Pick the languages you want. Videos you already made download right away.
       </p>
 
       {!englishApproved ? (
@@ -150,7 +145,6 @@ export function LanguageBurnExportPanel({
             </Button>
             <span className="text-xs text-muted">
               {selectedCount} language{selectedCount === 1 ? "" : "s"} · ≈ {totalCredits} credits
-              ({perLangCredits} × {selectedCount} fal renders) · preset <code>{preset}</code>
             </span>
           </div>
 

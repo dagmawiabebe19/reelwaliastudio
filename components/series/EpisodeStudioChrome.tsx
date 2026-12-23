@@ -10,7 +10,6 @@ import {
   Volume2,
 } from "lucide-react";
 import { useCopilotWorkspace } from "@/components/copilot/CopilotWorkspaceProvider";
-import { EpisodeFilmExportButton } from "@/components/series/export/EpisodeFilmExportButton";
 import { EpisodeSwitcher } from "@/components/series/EpisodeSwitcher";
 import { useStudioNav } from "@/components/sidebar/studio-nav-context";
 import { useCloseDetailsOnOutsideClick } from "@/hooks/useCloseDetailsOnOutsideClick";
@@ -72,7 +71,6 @@ export function EpisodeStudioChrome({
         <EpisodeSwitcher seriesId={seriesId} episodeId={episodeId} episodes={episodes} />
       </div>
 
-      <EpisodeFilmExportButton episodeId={episodeId} seriesId={seriesId} compact />
       <details ref={moreRef} className="relative">
         <summary
           className="studio-toolbar-btn list-none [&::-webkit-details-marker]:hidden"

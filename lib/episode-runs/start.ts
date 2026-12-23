@@ -1,0 +1,113 @@
+import "server-only";
+
+import { planEpisodeBatchGeneration } from "@/lib/ai/generation/episode-batch";
+import { queueTakes } from "@/lib/ai/generation/run";
+import { assertWithinLimits } from "@/lib/credits/limits";
+import { assertSufficientCredits } from "@/lib/credits/meter";
+import { listScenesByEpisode } from "@/lib/db/scenes";
+import { listTakesForScenes } from "@/lib/db/takes";
+import type { RunItem } from "@/lib/episode-runs/decide";
+import { assertEpisodeRunsReady, insertRun, updateRun } from "@/lib/episode-runs/store";
+import { assertVideoJobsReady, takeIdsWithVideoJobs } from "@/lib/video-jobs/store";
+
+/** What "Make episode" would do and cost right now. Free. */
+export async function planEpisodeRun(seriesId: string, episodeId: string) {
+  const scenes = (await listScenesByEpisode(episodeId)).filter((s) => s.status !== "archived");
+  const takes = await listTakesForScenes(scenes.map((scene) => scene.id));
+  const pending = takes.filter((take) => take.status === "pending");
+  const owned = await takeIdsWithVideoJobs(pending.map((take) => take.id));
+
+  const running: RunItem[] = [];
+  const toMake: string[] = [];
+  let finished = 0;
+  for (const scene of scenes) {
+    const mine = takes.filter((take) => take.scene_id === scene.id);
+    // Clips already being made are waited for, not paid for twice.
+    const busy = mine.find((take) => take.status === "pending" && owned.has(take.id));
+    if (busy) {
+      running.push({ sceneId: scene.id, title: scene.title, takeId: busy.id, retried: false });
+    } else if (mine.some((take) => take.status === "ready" && take.media_type === "video")) {
+      finished += 1;
+    } else {
+      toMake.push(scene.id);
+    }
+  }
+  const plan = toMake.length
+    ? await planEpisodeBatchGeneration({
+        seriesId,
+        episodeId,
+        quality: "final",
+        forceQuality: true,
+        ignorePendingTakes: true,
+        sceneIds: toMake,
+      })
+    : null;
+  return {
+    shotCount: scenes.length,
+    finished,
+    running,
+    ready: plan?.ready ?? [],
+    problems: (plan?.skipped ?? []).map((shot) => ({ title: shot.title, reason: shot.reason })),
+    totalUsd: plan?.totalUsd ?? 0,
+    totalCredits: plan?.totalEstimate ?? 0,
+    seconds: scenes.reduce((sum, scene) => sum + Number(scene.duration_seconds ?? 0), 0),
+  };
+}
+
+/** Start making every missing clip. `approvedUsd` is the price the user saw and accepted. */
+export async function startEpisodeRun(input: {
+  seriesId: string;
+  episodeId: string;
+  userId: string;
+  approvedUsd: number;
+}): Promise<void> {
+  // Before any paid work, so a missing migration can never cost money.
+  await Promise.all([assertVideoJobsReady(), assertEpisodeRunsReady()]);
+  const plan = await planEpisodeRun(input.seriesId, input.episodeId);
+  if (!plan.shotCount) throw new Error("This episode has no shots yet.");
+  if (plan.problems.length) {
+    const first = plan.problems[0];
+    throw new Error(`Some shots aren't ready. ${first.title}: ${first.reason}`);
+  }
+  if (plan.totalUsd > input.approvedUsd + 0.005) {
+    throw new Error("The cost changed since you opened this page. Check the new price and try again.");
+  }
+  if (plan.totalUsd > 0) {
+    await assertWithinLimits({
+      userId: input.userId,
+      episodeId: input.episodeId,
+      addUsd: plan.totalUsd,
+    });
+    await assertSufficientCredits(input.userId, plan.totalCredits);
+  }
+
+  const items: RunItem[] = [
+    ...plan.ready.map((shot) => ({
+      sceneId: shot.sceneId,
+      title: shot.title,
+      takeId: null,
+      retried: false,
+    })),
+    ...plan.running,
+  ];
+  const run = await insertRun({
+    episode_id: input.episodeId,
+    series_id: input.seriesId,
+    user_id: input.userId,
+    items,
+    estimate_usd: plan.totalUsd,
+  });
+  try {
+    for (const shot of plan.ready) {
+      const item = items.find((entry) => entry.sceneId === shot.sceneId)!;
+      try {
+        [item.takeId] = await queueTakes(shot.params, input.userId);
+      } catch (error) {
+        item.error = error instanceof Error ? error.message : "This clip could not be started.";
+      }
+      await updateRun(run.id, { items });
+    }
+  } finally {
+    await updateRun(run.id, { locked_until: new Date().toISOString() });
+  }
+}

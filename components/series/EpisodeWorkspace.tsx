@@ -45,6 +45,7 @@ interface EpisodeWorkspaceProps {
   showOnboardingSegments?: boolean;
   showIngredients: boolean;
   onCloseIngredients: () => void;
+  onShowIngredients: () => void;
 }
 
 export function EpisodeWorkspace(props: EpisodeWorkspaceProps) {

@@ -3,6 +3,7 @@ import "server-only";
 import { createFalMergeProvider, createFalProvider } from "@/lib/ai/video/providers/fal";
 import { createHappyWanProvider } from "@/lib/ai/video/providers/happywan";
 import type { VideoProvider } from "@/lib/ai/video/providers/types";
+import { advanceEpisodeRuns } from "@/lib/episode-runs/advance";
 import { uploadSeedanceSourceImage } from "@/lib/ai/video/seedance-api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createEngine, type JobProvider, type VideoJob } from "@/lib/video-jobs/engine";
@@ -67,6 +68,7 @@ const engine = createEngine({
 
 export async function runVideoJobs(options?: { budgetMs?: number }): Promise<void> {
   await engine.run(options);
+  await advanceEpisodeRuns();
 }
 
 let lastPageRun = 0;
@@ -75,6 +77,7 @@ export async function runVideoJobsFromPage(): Promise<void> {
   if (Date.now() - lastPageRun < 10_000) return;
   lastPageRun = Date.now();
   await engine.run({ budgetMs: 45_000 });
+  await advanceEpisodeRuns();
 }
 
 export async function checkVideoJob(job: VideoJob): Promise<void> {

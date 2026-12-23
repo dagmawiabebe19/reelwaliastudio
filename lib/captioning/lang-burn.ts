@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWithinLimits, SpendLimitError } from "@/lib/credits/limits";
+import { creditsToUsd } from "@/lib/credits/spend-math";
 import { isAdmin } from "@/lib/auth/isAdmin";
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import {
@@ -263,6 +265,7 @@ export async function runLanguageBurnExport(input: {
   const admin = await isAdmin(job.owner_id, input.db);
   let reserved = false;
   try {
+    await assertWithinLimits({ userId: job.owner_id, addUsd: creditsToUsd(estimate) });
     await reserveCredits(job.owner_id, estimate, burnExportCreditReference(job.id, claimed.lang), {
       jobId: job.id,
       lang: claimed.lang,
@@ -271,14 +274,11 @@ export async function runLanguageBurnExport(input: {
     });
     reserved = true;
   } catch (error) {
-    if (!admin) {
-      await setBurnedExportFailed(input.db, claimed.id, "Could not reserve credits.");
-      return {
-        status: "failed",
-        exportId: claimed.id,
-        lang: claimed.lang,
-        reason: "Could not reserve credits.",
-      };
+    if (!admin || error instanceof SpendLimitError) {
+      const reason =
+        error instanceof SpendLimitError ? error.message : "Could not reserve credits.";
+      await setBurnedExportFailed(input.db, claimed.id, reason);
+      return { status: "failed", exportId: claimed.id, lang: claimed.lang, reason };
     }
     console.warn("[caption-burn-export] admin reserve failed, continuing", {
       exportId: claimed.id,

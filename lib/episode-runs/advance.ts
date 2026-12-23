@@ -1,0 +1,233 @@
+import "server-only";
+
+import type { TakeJobParams } from "@/lib/ai/video/providers/types";
+import { reserveCreditsChecked } from "@/lib/credits/meter";
+import { assertWithinLimits } from "@/lib/credits/limits";
+import { releaseReservation } from "@/lib/credits/mutations";
+import {
+  attentionMessage,
+  decideItem,
+  type EpisodeRun,
+  type RunItem,
+} from "@/lib/episode-runs/decide";
+import { claimActiveRuns, updateRun } from "@/lib/episode-runs/store";
+import { startFilm } from "@/lib/export/start-film";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { takeCreditReference } from "@/lib/video-jobs/settle";
+import { findVideoJob, insertVideoJob, videoJobStore } from "@/lib/video-jobs/store";
+
+const LOCK_MS = 3 * 60_000;
+
+/** Use one clip for a shot in the film, replacing any other choice. */
+export async function chooseTake(sceneId: string, takeId: string): Promise<void> {
+  const db = createAdminClient();
+  const { error } = await db
+    .from("takes")
+    .update({ starred: true })
+    .eq("id", takeId)
+    .eq("scene_id", sceneId);
+  if (error) throw new Error(error.message);
+  const { error: clearError } = await db
+    .from("takes")
+    .update({ starred: false })
+    .eq("scene_id", sceneId)
+    .eq("starred", true)
+    .neq("id", takeId);
+  if (clearError) throw new Error(clearError.message);
+}
+
+/** Queue the same shot once more from its saved snapshot. The failed try was already refunded. */
+async function retryTake(run: EpisodeRun, item: RunItem): Promise<string> {
+  const db = createAdminClient();
+  const old = await findVideoJob("take_id", item.takeId!);
+  if (!old) throw new Error("The first try could not be found.");
+  const params = old.params as TakeJobParams;
+  await assertWithinLimits({
+    userId: run.user_id,
+    episodeId: run.episode_id,
+    addUsd: Number(old.estimate_usd),
+  });
+  const { data: last } = await db
+    .from("takes")
+    .select("take_number")
+    .eq("scene_id", item.sceneId)
+    .order("take_number", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { data: take, error } = await db
+    .from("takes")
+    .insert({
+      scene_id: item.sceneId,
+      take_number: Number(last?.take_number ?? 0) + 1,
+      media_type: "video",
+      model: old.model,
+      resolution: params.resolution,
+      duration_seconds: params.durationSeconds,
+      status: "pending",
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  const takeId = take.id as string;
+
+  let reservationId: string | null = null;
+  let jobId: string | null = null;
+  try {
+    const job = await insertVideoJob({
+      kind: "take",
+      take_id: takeId,
+      user_id: run.user_id,
+      provider: old.provider,
+      model: old.model,
+      params,
+      estimate_credits: old.estimate_credits,
+      estimate_usd: old.estimate_usd,
+    });
+    jobId = job.id;
+    reservationId = await reserveCreditsChecked(
+      run.user_id,
+      old.estimate_credits,
+      takeCreditReference(takeId),
+      { model: old.model, retry: true },
+    );
+    const queued = await videoJobStore.transition(job.id, "reserving", {
+      state: "queued",
+      reservation_id: reservationId,
+    });
+    if (!queued) throw new Error("The second try was cancelled before it started.");
+    return takeId;
+  } catch (failure) {
+    const message = failure instanceof Error ? failure.message : "The second try could not start.";
+    if (reservationId) await releaseReservation(reservationId).catch(() => undefined);
+    if (jobId) {
+      await videoJobStore
+        .transition(jobId, "reserving", { state: "failed", last_error: message })
+        .catch(() => undefined);
+    }
+    await db.from("takes").update({ status: "failed", error_message: message }).eq("id", takeId);
+    throw failure;
+  }
+}
+
+async function advanceMaking(run: EpisodeRun): Promise<void> {
+  const db = createAdminClient();
+  const items = run.items.map((item) => ({ ...item }));
+  const failed: Array<{ title: string; error?: string }> = [];
+  let waiting = false;
+
+  for (const item of items) {
+    const [{ data: take, error }, job] = item.takeId
+      ? await Promise.all([
+          db.from("takes").select("status, error_message").eq("id", item.takeId).maybeSingle(),
+          findVideoJob("take_id", item.takeId),
+        ])
+      : [{ data: null, error: null }, null];
+    // A database hiccup is not a failed clip. Try again next minute.
+    if (error) throw new Error(error.message);
+    const decision = decideItem(
+      item,
+      take as { status: string; error_message: string | null } | null,
+      job as unknown as { state: string; last_error: string | null } | null,
+    );
+    if (decision.state === "waiting") waiting = true;
+    if (decision.state === "failed") failed.push({ title: item.title, error: decision.error });
+    if (decision.state === "retry") {
+      // Saved before anything is queued, so a crash can never lead to a third try.
+      item.retried = true;
+      await updateRun(run.id, { items });
+      try {
+        item.takeId = await retryTake(run, item);
+        waiting = true;
+        await updateRun(run.id, { items });
+      } catch (failure) {
+        failed.push({
+          title: item.title,
+          error: failure instanceof Error ? failure.message : decision.error,
+        });
+      }
+    }
+  }
+
+  if (waiting) return;
+  if (failed.length) {
+    await updateRun(run.id, { status: "attention", message: attentionMessage(failed) });
+    return;
+  }
+  for (const item of items) await chooseTake(item.sceneId, item.takeId!);
+
+  const missing = await chooseMissingClips(run.episode_id);
+  if (missing.length) {
+    await updateRun(run.id, {
+      status: "attention",
+      message: `No finished clip for: ${missing.join(", ")}. Press Make episode to finish it.`,
+    });
+    return;
+  }
+  const exportId = await startFilm({
+    episodeId: run.episode_id,
+    seriesId: run.series_id,
+    userId: run.user_id,
+  });
+  await updateRun(run.id, { status: "joining", export_id: exportId });
+}
+
+/** Pick the newest finished clip for shots with no choice yet. Returns shots with no clip at all. */
+export async function chooseMissingClips(episodeId: string): Promise<string[]> {
+  const db = createAdminClient();
+  const { data: scenes, error } = await db
+    .from("scenes")
+    .select("id, title")
+    .eq("episode_id", episodeId)
+    .neq("status", "archived");
+  if (error) throw new Error(error.message);
+  if (!scenes?.length) return [];
+  const { data: takes, error: takeError } = await db
+    .from("takes")
+    .select("id, scene_id, starred, take_number")
+    .in(
+      "scene_id",
+      scenes.map((scene) => scene.id),
+    )
+    .eq("status", "ready")
+    .eq("media_type", "video")
+    .order("take_number", { ascending: false });
+  if (takeError) throw new Error(takeError.message);
+  const missing: string[] = [];
+  for (const scene of scenes) {
+    const mine = (takes ?? []).filter((take) => take.scene_id === scene.id);
+    if (!mine.length) missing.push(scene.title as string);
+    else await chooseTake(scene.id as string, (mine.find((take) => take.starred) ?? mine[0]).id as string);
+  }
+  return missing;
+}
+
+async function advanceJoining(run: EpisodeRun): Promise<void> {
+  const { data: film, error } = await createAdminClient()
+    .from("episode_exports")
+    .select("status, error_message")
+    .eq("id", run.export_id ?? "")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (film?.status === "ready") await updateRun(run.id, { status: "done", message: null });
+  else if (!film || film.status === "failed") {
+    await updateRun(run.id, {
+      status: "attention",
+      message: `All clips are ready, but joining them failed. ${film?.error_message ?? ""} Press Make episode to join them again.`,
+    });
+  }
+}
+
+/** Move every active episode one step. Called by the scheduled job and by open pages. */
+export async function advanceEpisodeRuns(): Promise<void> {
+  for (const run of await claimActiveRuns(LOCK_MS)) {
+    try {
+      await (run.status === "joining" ? advanceJoining(run) : advanceMaking(run));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[episode-runs] step failed", { runId: run.id, message });
+      // Show why it is waiting; the next minute tries again.
+      await updateRun(run.id, { message }).catch(() => undefined);
+    }
+    await updateRun(run.id, { locked_until: new Date().toISOString() }).catch(() => undefined);
+  }
+}

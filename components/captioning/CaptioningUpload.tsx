@@ -32,18 +32,9 @@ export function CaptioningUpload() {
 
   return (
     <div className="studio-card p-6">
-      <h2 className="font-display text-lg text-foreground">Upload finished episode</h2>
+      <h2 className="font-display text-lg text-foreground">Upload an episode</h2>
       <p className="mt-2 text-sm text-muted">
-        Post-Premiere MP4 of the final cut. We transcribe the{" "}
-        <strong className="font-medium text-foreground">actual audio</strong>, not the script.
-        Direct upload — large files never pass through the server.
-      </p>
-      <p className="mt-1 text-xs text-muted">
-        .mp4, .mov, .m4v, .webm, or .mkv · storage limit 500 MB per file
-      </p>
-      <p className="mt-1 text-xs text-muted">
-        Transcription runs on fal Wizper (Whisper v3), which reads the video directly — a
-        full-length episode anywhere up to the 500 MB storage limit transcribes fine.
+        Captions are made from the sound in your video. MP4 or MOV, up to 500 MB.
       </p>
 
       <input

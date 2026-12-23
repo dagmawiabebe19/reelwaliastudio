@@ -298,37 +298,6 @@ export async function listStuckPendingTakes(
   return (data ?? []) as unknown as TakeWithAsset[];
 }
 
-export async function listStarredTakesByEpisode(episodeId: string): Promise<TakeWithAsset[]> {
-  const supabase = await getDbClient();
-  const { data: scenes, error: sceneError } = await supabase
-    .from("scenes")
-    .select("id, sort_order, position")
-    .eq("episode_id", episodeId)
-    .neq("status", "archived")
-    .order("sort_order", { ascending: true });
-
-  if (sceneError) throw new Error(sceneError.message);
-  if (!scenes?.length) return [];
-
-  const sceneIds = scenes.map((s) => s.id);
-  const { data, error } = await supabase
-    .from("takes")
-    .select(TAKE_SELECT_CORE)
-    .in("scene_id", sceneIds)
-    .eq("starred", true)
-    .eq("status", "ready");
-
-  if (error) throw new Error(error.message);
-
-  const sceneOrder = new Map(scenes.map((s, i) => [s.id, i]));
-  return ((data ?? []) as unknown as TakeWithAsset[]).sort((a, b) => {
-    const orderA = sceneOrder.get(a.scene_id) ?? 0;
-    const orderB = sceneOrder.get(b.scene_id) ?? 0;
-    if (orderA !== orderB) return orderA - orderB;
-    return a.take_number - b.take_number;
-  });
-}
-
 export async function deleteTake(id: string): Promise<string | null> {
   const take = await getTake(id);
   if (!take) throw new Error("Take not found.");

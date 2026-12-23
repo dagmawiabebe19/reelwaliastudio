@@ -22,6 +22,11 @@ import {
   type TakeJobParams,
 } from "@/lib/ai/video/providers/types";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
+import { creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
+import { joinVoice, normalizePlan, parsePlanJson, planCost, splitVoice } from "@/lib/episode-plan/plan";
+import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
+import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
+import { mentionsName } from "@/lib/production/name-match";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
 import {
@@ -447,4 +452,81 @@ test("film checks catch wrong length, size and lost sound", () => {
   assert.match(problem(15, 1280, 720, true)!, /instead of 720x1280/);
   assert.match(problem(15, 720, 1280, false)!, /lost its sound/);
   assert.match(findExportProblem(probeMp4(Buffer.from("not a video")), expected)!, /no readable/);
+});
+
+test("make episode retries once, only after a clear failure", () => {
+  const item: RunItem = { sceneId: "s", title: "Shot 1", takeId: "t", retried: false };
+  const pending = { status: "pending", error_message: null };
+  const failed = { state: "failed", last_error: "Internal error" };
+  assert.equal(decideItem(item, { ...pending, status: "ready" }, null).state, "ready");
+  assert.equal(decideItem(item, pending, { state: "running", last_error: null }).state, "waiting");
+  assert.equal(decideItem(item, pending, failed).state, "retry");
+  assert.equal(decideItem({ ...item, retried: true }, pending, failed).state, "failed");
+  assert.equal(decideItem(item, null, null).state, "failed");
+  for (const error of ["It may still be running", "Content policy", "Access denied", "Not enough credits"]) {
+    assert.equal(canRetry(error), false, error);
+  }
+});
+
+test("spending counts charges and holds, not refunds, and limits stop work", () => {
+  const row = (type: string, amount: number, id: string) => ({ type, amount, reservation_id: id });
+  const spent = ledgerSpendUsd([
+    row("reservation", -300, "a"),
+    row("commit", -200, "a"),
+    row("refund", 100, "a"),
+    row("reservation", -100, "b"),
+    row("refund", 100, "b"),
+    row("reservation", -50, "c"),
+  ]);
+  assert.equal(spent, creditsToUsd(250));
+  const limits = { perEpisodeUsd: 12, perMonthUsd: 100 };
+  assert.equal(limitProblem({ addUsd: 6, monthUsd: 94, episodeUsd: 6, limits }), null);
+  assert.match(limitProblem({ addUsd: 7, monthUsd: 0, episodeUsd: 6, limits })!, /\$12\.00 limit/);
+  assert.match(limitProblem({ addUsd: 7, monthUsd: 94, limits })!, /\$100\.00 limit/);
+});
+
+test("episode plans are cleaned, reuse known cast and are priced", () => {
+  const known = { people: ["Sara"], places: [] };
+  const plan = normalizePlan(
+    parsePlanJson(`Here it is:\n\`\`\`json\n${JSON.stringify({
+      title: "The Ring",
+      cast: [
+        { name: "sara", description: "", voice: "" },
+        { name: "Al", description: "Tall", voice: "Low" },
+        { name: "Nobody", description: "Never appears" },
+      ],
+      places: [{ name: "Garage", description: "Dark" }],
+      shots: [
+        { title: "Find", prompt: "Sara also looks in the car.", seconds: 99, people: ["Sara", "Al"], place: "Garage" },
+        { prompt: "Sara leaves.", seconds: 1, people: ["Sara"], place: "Garage" },
+      ],
+    })}\n\`\`\``),
+    known,
+  );
+  assert.deepEqual(plan.cast.map((p) => p.name), ["Sara", "Al"]);
+  assert.deepEqual(plan.shots.map((s) => s.seconds), [20, 5]);
+  assert.ok(mentionsName(plan.shots[0].prompt, "Al") && mentionsName(plan.shots[1].prompt, "Garage"));
+  const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165 });
+  assert.equal(cost.pictureCount, 7);
+  assert.ok(Math.abs(cost.total - (2.5 + 7 * 0.165)) < 1e-9);
+  assert.throws(() => normalizePlan({ shots: [] }, known), /no shots/);
+  assert.throws(() => parsePlanJson("sorry"), /unreadable/);
+  assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", voice: "Low" });
+  assert.equal(mentionsName("Sara also looks", "Al"), false);
+});
+
+test("the episode page shows one next step", () => {
+  const base: MakeStatus = {
+    run: null, joining: false, joinError: null, film: null, shots: 2, finished: 0, running: 0,
+    seconds: 20, costUsd: 2, problems: [], pictures: { costUsd: 0, items: [] },
+    month: { usedUsd: 0, limitUsd: 100 },
+  };
+  const film = { id: "f", watchUrl: "", downloadUrl: "", outdated: false };
+  const picture = { name: "Al", kind: "person" as const, busy: false, failed: null };
+  assert.equal(nextStep({ ...base, shots: 0 }), "empty");
+  assert.equal(nextStep({ ...base, pictures: { costUsd: 1, items: [picture] } }), "pictures");
+  assert.equal(nextStep(base), "make");
+  assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
+  assert.equal(nextStep({ ...base, finished: 2, film }), "done");
+  assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
 });

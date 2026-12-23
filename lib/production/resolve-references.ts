@@ -16,6 +16,7 @@ import {
   isIngredientReadyForBinding,
   isSheetReadyForBinding,
 } from "@/lib/production/reference-readiness";
+import { mentionsName } from "@/lib/production/name-match";
 import { pickBestReadyIngredient } from "@/lib/production/pick-ready-ingredient";
 import { resolveEffectiveBindingsForScene } from "@/lib/production/effective-bindings";
 
@@ -26,7 +27,7 @@ export type { ResolvedReference } from "@/lib/production/types";
 function extractCharacterNames(prompt: string, ingredients: { name: string; kind: string }[]): string[] {
   const names: string[] = [];
   for (const ing of ingredients.filter((i) => i.kind === "character")) {
-    if (prompt.toLowerCase().includes(ing.name.toLowerCase())) {
+    if (mentionsName(prompt, ing.name)) {
       names.push(ing.name);
     }
   }
@@ -36,7 +37,7 @@ function extractCharacterNames(prompt: string, ingredients: { name: string; kind
 function extractLocationNames(prompt: string, ingredients: { name: string; kind: string }[]): string[] {
   const names: string[] = [];
   for (const ing of ingredients.filter((i) => i.kind === "location")) {
-    if (prompt.toLowerCase().includes(ing.name.toLowerCase())) {
+    if (mentionsName(prompt, ing.name)) {
       names.push(ing.name);
     }
   }

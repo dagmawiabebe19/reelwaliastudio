@@ -7,7 +7,7 @@ import { CopilotContextRegistrar } from "@/components/copilot/CopilotContextRegi
 import { EmptyState } from "@/components/ui/EmptyState";
 import { OnboardingGuide } from "@/components/onboarding/OnboardingGuide";
 import { GenerationPanel } from "@/components/series/generation/GenerationPanel";
-import { EpisodeBatchGenerationPanel } from "@/components/series/generation/EpisodeBatchGenerationPanel";
+import { MakeEpisodePanel } from "@/components/series/make/MakeEpisodePanel";
 import { TakesStrip, type TakeCardData } from "@/components/series/generation/TakesStrip";
 import { StudioIngredientsPanel } from "@/components/series/studio/StudioIngredientsPanel";
 import { ShotHeader } from "@/components/series/storyboard/ShotHeader";
@@ -58,6 +58,7 @@ interface StudioShellProps {
   chatMessages: ChatMessageData[];
   showIngredients: boolean;
   onCloseIngredients: () => void;
+  onShowIngredients: () => void;
   libraryIngredients: IngredientCardData[];
   costumesByCharacter: Record<string, IngredientCardData[]>;
   sheetsByCharacter: Record<string, CharacterSheetCardData[]>;
@@ -98,6 +99,7 @@ export function StudioShell({
   chatMessages,
   showIngredients,
   onCloseIngredients,
+  onShowIngredients,
   libraryIngredients,
   costumesByCharacter,
   sheetsByCharacter,
@@ -149,6 +151,19 @@ export function StudioShell({
     }
   }, [sceneIdsKey, selectedSceneId, defaultSceneId]);
 
+  const makeKey = useMemo(
+    () =>
+      scenes
+        .filter((scene) => scene.episode_id === episodeId)
+        .map(
+          (scene) =>
+            `${scene.id}:${scene.updated_at}:${(takesByScene[scene.id] ?? [])
+              .map((take) => `${take.id}${take.status}${take.starred}`)
+              .join()}`,
+        )
+        .join("|"),
+    [scenes, takesByScene, episodeId],
+  );
   const takesInFlight = hasInFlightTakes(takesByScene);
 
   const pollTakes = useCallback(async () => {
@@ -260,6 +275,13 @@ export function StudioShell({
     <>
       <CopilotContextRegistrar registration={copilotRegistration} />
       <div className="studio-editing-bay @container relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <MakeEpisodePanel
+          episodeId={episodeId}
+          seriesId={seriesId}
+          orientation={defaultOrientation}
+          refreshKey={makeKey}
+          onShowCast={onShowIngredients}
+        />
         <div className="relative z-20 shrink-0 border-b border-border px-4 pb-2 pt-3">
           <SceneRail
             seriesId={seriesId}
@@ -271,16 +293,6 @@ export function StudioShell({
             onSelectScene={setSelectedSceneId}
             takesByScene={takesByScene}
           />
-          <div className="absolute right-4 top-2.5">
-            <EpisodeBatchGenerationPanel
-              seriesId={seriesId}
-              episodeId={episodeId}
-              scenes={scenes}
-              takesByScene={takesByScene}
-              videoModels={videoModels}
-              enableStatusPoll={false}
-            />
-          </div>
         </div>
 
         {showIngredients ? (

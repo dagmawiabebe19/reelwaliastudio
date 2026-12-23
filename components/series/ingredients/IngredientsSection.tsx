@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageUp } from "lucide-react";
-import { RefTag } from "@/components/ui/RefTag";
+import { Fold } from "@/components/ui/Fold";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { GenerationStatusLine } from "@/components/ui/GenerationStatusLine";
 import { Lightbox, useLightbox } from "@/components/ui/Lightbox";
@@ -65,7 +65,6 @@ export function IngredientCard({ ingredient, seriesId }: IngredientCardProps) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="truncate text-sm font-medium text-foreground">{ingredient.name}</h3>
           <div className="flex items-center gap-1">
-            <RefTag tag={ingredient.ref_tag} />
             {isFailed ? (
               renderFailedControls(ingredient.id, {
                 size: "md",
@@ -148,6 +147,9 @@ export function IngredientsSection({
     const timer = window.setTimeout(() => {
       const el = document.getElementById(elementId);
       if (el) {
+        for (let fold = el.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) {
+          fold.open = true;
+        }
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         el.classList.add("ring-2", "ring-accent");
         window.setTimeout(() => el.classList.remove("ring-2", "ring-accent"), 2000);
@@ -189,7 +191,7 @@ export function IngredientsSection({
 
   return (
     <div
-      className="relative space-y-10"
+      className="relative space-y-3"
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -202,15 +204,6 @@ export function IngredientsSection({
           <p className="font-display text-xl text-accent">Drop images anywhere</p>
         </div>
       ) : null}
-
-      <div className="flex flex-wrap gap-3 text-xs text-muted">
-        <span className="rounded-full border border-border px-3 py-1">Total {counts.total}</span>
-        <span className="rounded-full border border-border px-3 py-1">Characters {counts.characters}</span>
-        <span className="rounded-full border border-border px-3 py-1">Voices {counts.voices}</span>
-        <span className="rounded-full border border-border px-3 py-1">Outfits {counts.outfits}</span>
-        <span className="rounded-full border border-border px-3 py-1">Locations {counts.locations}</span>
-        <span className="rounded-full border border-border px-3 py-1">Reference {counts.reference}</span>
-      </div>
 
       {uploadError ? (
         <p className="rounded-md border border-accent/40 bg-accent-muted/30 px-3 py-2 text-sm text-accent">
@@ -233,6 +226,7 @@ export function IngredientsSection({
         </div>
       ) : null}
 
+      <Fold title="Characters" count={counts.characters} defaultOpen>
       <CharactersSection
         seriesId={seriesId}
         characters={ingredients.filter((i) => i.kind === "character")}
@@ -243,17 +237,22 @@ export function IngredientsSection({
           highlightTarget?.type === "sheet" ? highlightTarget.id : undefined
         }
       />
+      </Fold>
 
+      <Fold title="Voices" count={counts.voices}>
       <VoicesSection
         seriesId={seriesId}
         voices={ingredients.filter((i) => i.kind === "voice")}
         characters={ingredients.filter((i) => i.kind === "character")}
       />
+      </Fold>
 
+      <Fold title="Places" count={counts.locations}>
       <LocationsSection
         seriesId={seriesId}
         locations={ingredients.filter((i) => i.kind === "location")}
       />
+      </Fold>
 
       {SECTIONS.map((section) => {
         const sectionItems = ingredients.filter((i) => section.kinds.includes(i.kind));
@@ -261,12 +260,8 @@ export function IngredientsSection({
         const uploadKind = section.kinds[0];
 
         return (
-          <section key={section.label}>
+          <Fold key={section.label} title="Other files" count={counts[section.countKey]}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-              <h2 className="font-display text-xl text-foreground">
-                {section.label}{" "}
-                <span className="text-muted">({counts[section.countKey]})</span>
-              </h2>
               <div className="inline-flex rounded-md border border-border p-1">
                 {(["all", "image", "video", "audio"] as const).map((tab) => (
                   <button
@@ -304,13 +299,13 @@ export function IngredientsSection({
                 description="Drop files anywhere on this page, or use the upload button above."
               />
             ) : (
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
                 {displayItems.map((item) => (
                   <IngredientCard key={item.id} ingredient={item} seriesId={seriesId} />
                 ))}
               </div>
             )}
-          </section>
+          </Fold>
         );
       })}
     </div>

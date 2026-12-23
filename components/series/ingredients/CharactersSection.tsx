@@ -23,12 +23,13 @@ import { InsufficientCreditsWall } from "@/components/credits/InsufficientCredit
 import { CreditCostHint } from "@/components/credits/CreditCostHint";
 import { IngredientDeleteButton } from "@/components/series/ingredients/IngredientDeleteButton";
 import { FailedGenerationControls } from "@/components/series/ingredients/FailedGenerationControls";
-import { estimateImageCredits, estimateSheetCredits } from "@/lib/credits/pricing";
+import { estimateSheetCredits } from "@/lib/credits/pricing";
 import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IngredientImagePanel } from "@/components/series/ingredients/IngredientImagePanel";
 import { Lightbox, LightboxImageButton, useLightbox } from "@/components/ui/Lightbox";
 import { RefTag } from "@/components/ui/RefTag";
+import { Fold } from "@/components/ui/Fold";
 import { GenerationStatusLine } from "@/components/ui/GenerationStatusLine";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { usePollWhilePending } from "@/hooks/usePollWhilePending";
@@ -115,11 +116,8 @@ export function CharactersSection({
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
-        <h2 className="font-display text-xl text-foreground">
-          Characters <span className="text-muted">({characters.length})</span>
-        </h2>
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="space-y-3">
+        <div className="space-y-3">
           {hasFailedCharacters || hasFailedCostumes ? (
             <button
               type="button"
@@ -157,8 +155,9 @@ export function CharactersSection({
               Clean up failed
             </button>
           ) : null}
+        <Fold title="Add a character">
         <form
-          className="flex flex-wrap items-end gap-2"
+          className="grid w-full gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             runAction(() => generateCharacterAction(seriesId, new FormData(e.currentTarget)));
@@ -168,23 +167,23 @@ export function CharactersSection({
             name="name"
             required
             placeholder="Name"
-            className="rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-sm"
+            className="studio-input"
           />
           <input
             name="description"
             required
-            placeholder="Appearance description…"
-            className="min-w-[14rem] rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-sm"
+            placeholder="What they look like"
+            className="studio-input"
           />
           <button
             type="submit"
             disabled={pending}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            className="studio-btn studio-btn-secondary justify-self-start"
           >
-            Generate from description
+            Make picture · about $0.17
           </button>
-          <CreditCostHint cost={estimateImageCredits(1)} available={null} />
         </form>
+        </Fold>
         </div>
       </div>
 
@@ -206,10 +205,10 @@ export function CharactersSection({
           variant="panel"
           icon={User}
           title="No characters yet"
-          description="Describe a character above and generate a headshot, or ask the co-pilot to create one."
+          description="They are added for you when you make a new episode."
         />
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-3">
           {characters.map((character) => {
             const costumes = costumesByCharacter[character.id] ?? [];
             const sheets = sheetsByCharacter[character.id] ?? [];
@@ -220,7 +219,7 @@ export function CharactersSection({
                 id={`ingredient-${character.id}`}
                 className="scroll-mt-24 overflow-hidden rounded-lg border border-border bg-surface-elevated"
               >
-                <div className="grid gap-4 p-4 md:grid-cols-[10rem_1fr]">
+                <div className="grid grid-cols-[5.5rem_1fr] gap-x-4 gap-y-3 p-3">
                   <div className="aspect-[3/4] overflow-hidden rounded-md">
                     <IngredientImagePanel
                       ingredient={character}
@@ -229,10 +228,9 @@ export function CharactersSection({
                       onOpenGallery={lightbox.openGallery}
                     />
                   </div>
-                  <div className="space-y-3">
+                  <div className="min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-medium text-foreground">{character.name}</h3>
-                      <RefTag tag={character.ref_tag} />
+                      <h3 className="text-base font-medium text-foreground">{character.name}</h3>
                       <GenerationBadge status={character.generationStatus} />
                       {character.generationStatus === "failed" ? (
                         <FailedGenerationControls
@@ -263,7 +261,7 @@ export function CharactersSection({
                       )}
                     </div>
                     {character.description ? (
-                      <p className="text-sm text-muted">{character.description}</p>
+                      <p className="line-clamp-3 text-sm text-muted">{character.description}</p>
                     ) : null}
                     <GenerationStatusLine
                       status={character.generationStatus}
@@ -271,14 +269,13 @@ export function CharactersSection({
                       hasAsset={Boolean(character.assetUrl)}
                     />
 
-                    <FalSafeRestyleControls
-                      seriesId={seriesId}
-                      character={character}
-                      sheetCount={sheets.length}
-                    />
+                  </div>
+                  <div className="col-span-2">
+                    <Fold title="Outfits and extra angles" count={costumes.length + sheets.length}>
+                    <div className="space-y-4">
 
                     <div className="space-y-2 border-t border-border pt-3">
-                      <p className="text-xs uppercase tracking-widest text-muted">Costumes</p>
+                      <p className="text-xs uppercase tracking-widest text-muted">Outfits</p>
                       <form
                         className="flex flex-wrap gap-2"
                         onSubmit={(e) => {
@@ -292,13 +289,13 @@ export function CharactersSection({
                         <input
                           name="name"
                           required
-                          placeholder="Costume name"
+                          placeholder="Outfit name"
                           className="rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                         <input
                           name="description"
                           required
-                          placeholder="Wardrobe description…"
+                          placeholder="What they wear"
                           className="min-w-[12rem] flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                         <button
@@ -306,15 +303,15 @@ export function CharactersSection({
                           disabled={pending || character.generationStatus !== "ready"}
                           className="text-sm text-accent hover:underline disabled:opacity-50"
                         >
-                          Generate costume preview
+                          Make outfit picture
                         </button>
                       </form>
                       {costumes.length === 0 ? (
                         <EmptyState
                           variant="inline"
                           icon={Shirt}
-                          title="No costumes yet"
-                          description="Generate a costume preview from a wardrobe description."
+                          title="No outfits yet"
+                          description="Describe an outfit to add one."
                         />
                       ) : (
                         <div className="flex flex-wrap gap-3">
@@ -379,7 +376,7 @@ export function CharactersSection({
 
                     <div className="space-y-2 border-t border-border pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs uppercase tracking-widest text-muted">Character sheets</p>
+                        <p className="text-xs uppercase tracking-widest text-muted">Extra angles</p>
                         {sheets.some((sheet) => sheet.status === "failed") ? (
                           <button
                             type="button"
@@ -416,7 +413,7 @@ export function CharactersSection({
                         <input
                           name="name"
                           required
-                          placeholder="Sheet name"
+                          placeholder="Name for these angles"
                           className="rounded-md border border-border bg-background px-2 py-1 text-sm"
                         />
                         <select
@@ -424,7 +421,7 @@ export function CharactersSection({
                           className="rounded-md border border-border bg-background px-2 py-1 text-sm"
                           defaultValue=""
                         >
-                          <option value="">No costume (base)</option>
+                          <option value="">Main outfit</option>
                           {costumes.map((c) => (
                             <option key={c.id} value={c.id}>
                               {c.name}
@@ -447,20 +444,20 @@ export function CharactersSection({
                           disabled={pending || character.generationStatus !== "ready"}
                           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
                         >
-                          Generate sheet
+                          Make 5 angles
                         </button>
                         <CreditCostHint cost={estimateSheetCredits()} available={null} />
                       </form>
                       <p className="text-[10px] text-muted">
-                        Hold ⌘/Ctrl to select multiple episodes. One sheet applies across all selected episodes.
+                        Hold Command to pick more than one episode.
                       </p>
 
                       {sheets.length === 0 ? (
                         <EmptyState
                           variant="inline"
                           icon={Users}
-                          title="No sheets yet"
-                          description="Create a turnaround sheet to lock identity across episodes."
+                          title="No extra angles yet"
+                          description="Extra angles help keep the same face in every clip."
                         />
                       ) : (
                         <div className="space-y-4">
@@ -569,6 +566,15 @@ export function CharactersSection({
                         </div>
                       )}
                     </div>
+                    <Fold title="Restyle for Seedance">
+                    <FalSafeRestyleControls
+                      seriesId={seriesId}
+                      character={character}
+                      sheetCount={sheets.length}
+                    />
+                    </Fold>
+                    </div>
+                    </Fold>
                   </div>
                 </div>
               </article>

@@ -25,11 +25,7 @@ interface SidebarProps {
 function isNavActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   if (href === "/projects") {
-    return (
-      pathname === "/projects" ||
-      (pathname.startsWith("/projects/") && pathname !== "/projects/new") ||
-      /^\/series\/[^/]+/.test(pathname)
-    );
+    return pathname.startsWith("/projects") || pathname.startsWith("/series/");
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -57,12 +53,19 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-screen w-64 shrink-0 flex-col border-r border-border bg-surface">
-      <div className="border-b border-border px-6 py-8">
+    <aside className="flex h-dvh w-60 shrink-0 flex-col border-r border-border bg-surface">
+      <div className="border-b border-border px-6 py-5">
         <BrandWordmark onNavigate={onNavigate} />
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-6">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <Link
+          href="/new"
+          onClick={onNavigate}
+          className="focus-ring studio-btn studio-btn-primary mb-4 w-full"
+        >
+          New episode
+        </Link>
         {navItems.map((item) => {
           const active = isNavActive(pathname, item.href);
           const showPendingBadge =
@@ -91,17 +94,6 @@ export function Sidebar({
       </nav>
 
       <div className="space-y-2 border-t border-border px-3 py-4">
-        <Link
-          href="/projects/new"
-          onClick={onNavigate}
-          className={`block rounded-md px-3 py-2 text-center text-sm font-medium transition-colors ${
-            pathname === "/projects/new"
-              ? "bg-primary text-primary-foreground shadow-sm"
-              : "bg-primary text-primary-foreground hover:bg-primary/90"
-          }`}
-        >
-          New Project
-        </Link>
         <ThemeToggle />
         {creditBalance ? (
           <Link

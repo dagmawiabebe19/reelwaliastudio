@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWithinLimits } from "@/lib/credits/limits";
+import { creditsToUsd } from "@/lib/credits/spend-math";
 import { isAdmin } from "@/lib/auth/isAdmin";
 import { CopilotAbortError, isAbortError } from "@/lib/ai/copilot/abort";
 import { getBalance } from "@/lib/credits/balance";
@@ -78,6 +80,7 @@ export async function withCredits<T>(
   metadata?: Record<string, unknown>,
   options?: { db?: ServiceDbClient },
 ): Promise<T> {
+  await assertWithinLimits({ userId, addUsd: creditsToUsd(estimateCredits) });
   const admin = await isAdmin(userId, options?.db);
   let reservationId: string | null = null;
 
@@ -126,6 +129,7 @@ export async function withCreditsAbortable<T>(
   fn: (ctx: BillableWorkContext) => Promise<{ result: T; actualCredits: number }>,
   options?: { abortSignal?: AbortSignal; metadata?: Record<string, unknown> },
 ): Promise<T> {
+  await assertWithinLimits({ userId, addUsd: creditsToUsd(estimateCredits) });
   const admin = await isAdmin(userId);
   let reservationId: string | null = null;
   let billableStarted = false;

@@ -1,17 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Fold } from "@/components/ui/Fold";
 import { useRegisterCopilotContext } from "@/components/copilot/CopilotWorkspaceProvider";
 import { OrientationToggle } from "@/components/series/OrientationToggle";
 import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
-import { StatTiles } from "@/components/series/StatTiles";
-import { StatusDot, type StatusVariant } from "@/components/ui/StatusDot";
-import { ViewToggle } from "@/components/series/ViewToggle";
-import {
-  SeriesStudioOutputPanel,
-  useSeriesStudioOutput,
-} from "@/components/series/SeriesStudioShell";
 import { KeyArtSection } from "@/components/series/KeyArtSection";
 import { ScreenplaySection, type ScreenplayCardData } from "@/components/series/ScreenplaySection";
 import { IngredientsSection } from "@/components/series/ingredients/IngredientsSection";
@@ -21,24 +16,16 @@ import {
 } from "@/components/series/episodes/EpisodesSection";
 import type { Orientation, SeriesStatus } from "@/lib/db/types";
 import type { ChatMessageData } from "@/components/series/copilot/CopilotPane";
-import type { CopilotOutputItem, LibraryHighlight } from "@/lib/copilot/output";
 import type { CharacterSheetCardData, EpisodeOption, IngredientCardData } from "@/lib/production/types";
 import { SeriesReferenceStylePanel } from "@/components/series/SeriesReferenceStylePanel";
 import type { Json } from "@/lib/db/database.types";
 
-type Tab = "ingredients" | "episodes" | "brief" | "memory";
+type Tab = "episodes" | "cast" | "settings";
 
 const TAB_LABELS: Record<Tab, string> = {
-  ingredients: "Ingredients",
   episodes: "Episodes",
-  brief: "Series Brief",
-  memory: "Memory",
-};
-
-const statusLabels: Record<SeriesStatus, string> = {
-  in_progress: "In progress",
-  validated: "Validated",
-  released: "Released",
+  cast: "Cast and places",
+  settings: "Settings",
 };
 
 interface SeriesWorkspaceProps {
@@ -80,7 +67,6 @@ interface SeriesWorkspaceProps {
   activeEpisodes: EpisodeCardData[];
   archivedEpisodes: EpisodeCardData[];
   chatMessages: ChatMessageData[];
-  showOnboardingPlanEpisode?: boolean;
   keyArtUrl?: string | null;
   keyArtPickableIngredients?: IngredientCardData[];
   screenplay?: ScreenplayCardData | null;
@@ -100,17 +86,13 @@ export function SeriesWorkspace({
   activeEpisodes,
   archivedEpisodes,
   chatMessages,
-  showOnboardingPlanEpisode = false,
   keyArtUrl = null,
   keyArtPickableIngredients = [],
   screenplay = null,
   screenplayDigest = null,
   screenplayId = null,
 }: SeriesWorkspaceProps) {
-  const [view, setView] = useState<"classic" | "studio">("classic");
-  const [tab, setTab] = useState<Tab>(showOnboardingPlanEpisode ? "episodes" : "ingredients");
-  const [libraryHighlight, setLibraryHighlight] = useState<LibraryHighlight>(null);
-  const { outputItems, handleOutputEvent, handleItemsUpdate } = useSeriesStudioOutput();
+  const [tab, setTab] = useState<Tab>("episodes");
 
   const mentionIngredients = useMemo(
     () =>
@@ -124,26 +106,7 @@ export function SeriesWorkspace({
   );
 
   const copilotRegistration = useMemo(() => {
-    const viewLabel = view === "studio" ? "Studio output" : TAB_LABELS[tab];
     const suggestions = [];
-    if (showOnboardingPlanEpisode) {
-      suggestions.push({
-        id: "onboarding-first-episode",
-        message: "New here? Ask me to help plan your first episode — or use Show me how in the guide above.",
-      });
-    }
-    if (tab === "memory" && series.memory_markdown.trim().length < 120) {
-      suggestions.push({
-        id: "memory-sparse",
-        message: "Series Memory is still light — add world rules and character canon as you decide them.",
-      });
-    }
-    if (tab === "brief" && series.brief_markdown.trim().length < 80) {
-      suggestions.push({
-        id: "brief-empty",
-        message: "A short series brief helps the co-pilot match tone and format across episodes.",
-      });
-    }
     if (stats.episodeCount > 0 && stats.episodeCount < 3) {
       suggestions.push({
         id: "episode-arc",
@@ -170,8 +133,8 @@ export function SeriesWorkspace({
         })),
         characterSheets,
         workspace: {
-          view: view === "studio" ? "studio-output" : tab,
-          viewLabel,
+          view: tab === "cast" ? "ingredients" : tab,
+          viewLabel: TAB_LABELS[tab],
         },
         screenplayId: screenplayId ?? undefined,
         screenplayDigest: screenplayDigest ?? undefined,
@@ -179,10 +142,8 @@ export function SeriesWorkspace({
       ingredients: mentionIngredients,
       initialMessages: chatMessages,
       suggestions,
-      onOutputEvent: view === "studio" ? handleOutputEvent : undefined,
     };
   }, [
-    view,
     tab,
     series.id,
     series.title,
@@ -194,136 +155,93 @@ export function SeriesWorkspace({
     chatMessages,
     mentionIngredients,
     stats.episodeCount,
-    showOnboardingPlanEpisode,
-    handleOutputEvent,
     screenplayId,
     screenplayDigest,
   ]);
 
   useRegisterCopilotContext(copilotRegistration);
 
-  function handleOpenInLibrary(item: CopilotOutputItem) {
-    setView("classic");
-    setTab("ingredients");
-    setLibraryHighlight({
-      type: item.type === "sheet" ? "sheet" : "ingredient",
-      id: item.id,
-    });
-  }
-
   return (
-    <section className="space-y-10">
-      <header className="border-b border-border pb-8">
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="space-y-4">
-            <StatusDot
-              variant={series.status as StatusVariant}
-              label={statusLabels[series.status]}
-            />
-            <h1 className="font-display text-4xl tracking-tight text-foreground">
-              {series.title}
-            </h1>
-            <p className="font-mono text-sm text-muted">/{series.slug}</p>
-          </div>
-          <div className="flex flex-col items-end gap-4">
-            <ViewToggle value={view} onChange={setView} />
-            <OrientationToggle seriesId={series.id} value={series.default_orientation} />
-          </div>
-        </div>
-        <div className="mt-10 space-y-6">
-          <StatTiles
-            episodeCount={stats.episodeCount}
-            characterCount={counts.characters}
-            locationCount={counts.locations}
-            voiceCount={counts.voices}
-          />
-          <KeyArtSection
-            seriesId={series.id}
-            keyArtUrl={keyArtUrl}
-            pickableIngredients={keyArtPickableIngredients}
-          />
-          <ScreenplaySection seriesId={series.id} screenplay={screenplay} />
-        </div>
+    <section>
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-3xl tracking-tight text-foreground">{series.title}</h1>
+        <Link
+          href={`/new?series=${series.id}`}
+          className="focus-ring studio-btn studio-btn-primary"
+        >
+          New episode
+        </Link>
       </header>
 
-      {view === "studio" ? (
-        <SeriesStudioOutputPanel
+      <nav aria-label="Show" className="mb-6 flex gap-1 border-b border-border">
+        {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            aria-current={tab === key ? "page" : undefined}
+            className={`focus-ring border-b-2 px-3 py-2 text-sm transition-colors ${
+              tab === key
+                ? "border-accent font-medium text-foreground"
+                : "border-transparent text-muted hover:text-foreground"
+            }`}
+          >
+            {TAB_LABELS[key]}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "episodes" ? (
+        <EpisodesSection
           seriesId={series.id}
-          items={outputItems}
-          onOpenInLibrary={handleOpenInLibrary}
-          onItemsUpdate={handleItemsUpdate}
+          activeEpisodes={activeEpisodes}
+          archivedEpisodes={archivedEpisodes}
         />
-      ) : (
-        <>
-          <nav className="flex gap-1 border-b border-border">
-            {(
-              [
-                ["ingredients", "Ingredients"],
-                ["episodes", "Episodes"],
-                ["brief", "Series Brief"],
-                ["memory", "Memory"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={`border-b-2 px-4 py-2 text-sm transition-colors ${
-                  tab === key
-                    ? "border-accent text-accent"
-                    : "border-transparent text-muted hover:text-accent"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+      ) : null}
 
-          {tab === "ingredients" ? (
-            <div className="space-y-6">
-              <SeriesReferenceStylePanel
-                seriesId={series.id}
-                initialReferenceStyle={series.reference_style ?? null}
-                restyleCascade={series.restyle_cascade ?? null}
-                characterCount={counts.characters}
-              />
-              <IngredientsSection
-                seriesId={series.id}
-                ingredients={ingredients}
-                counts={counts}
-                costumesByCharacter={costumesByCharacter}
-                sheetsByCharacter={sheetsByCharacter}
-                episodes={episodes}
-                highlightTarget={libraryHighlight}
-                onHighlightConsumed={() => setLibraryHighlight(null)}
-              />
-            </div>
-          ) : null}
+      {tab === "cast" ? (
+        <IngredientsSection
+          seriesId={series.id}
+          ingredients={ingredients}
+          counts={counts}
+          costumesByCharacter={costumesByCharacter}
+          sheetsByCharacter={sheetsByCharacter}
+          episodes={episodes}
+        />
+      ) : null}
 
-          {tab === "episodes" ? (
-            <EpisodesSection
+      {tab === "settings" ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+            <p className="text-sm font-medium text-foreground">Video shape</p>
+            <OrientationToggle seriesId={series.id} value={series.default_orientation} />
+          </div>
+          <Fold title="Look and style">
+            <SeriesReferenceStylePanel
               seriesId={series.id}
-              activeEpisodes={activeEpisodes}
-              archivedEpisodes={archivedEpisodes}
-              showOnboarding={showOnboardingPlanEpisode}
+              initialReferenceStyle={series.reference_style ?? null}
+              restyleCascade={series.restyle_cascade ?? null}
+              characterCount={counts.characters}
             />
-          ) : null}
-
-          {tab === "brief" ? (
-            <SeriesBriefEditor
+          </Fold>
+          <Fold title="Show notes">
+            <SeriesBriefEditor seriesId={series.id} initialMarkdown={series.brief_markdown} />
+          </Fold>
+          <Fold title="Story facts to remember">
+            <SeriesMemoryEditor seriesId={series.id} initialMarkdown={series.memory_markdown} />
+          </Fold>
+          <Fold title="Poster">
+            <KeyArtSection
               seriesId={series.id}
-              initialMarkdown={series.brief_markdown}
+              keyArtUrl={keyArtUrl}
+              pickableIngredients={keyArtPickableIngredients}
             />
-          ) : null}
-
-          {tab === "memory" ? (
-            <SeriesMemoryEditor
-              seriesId={series.id}
-              initialMarkdown={series.memory_markdown}
-            />
-          ) : null}
-        </>
-      )}
+          </Fold>
+          <Fold title="Full screenplay">
+            <ScreenplaySection seriesId={series.id} screenplay={screenplay} />
+          </Fold>
+        </div>
+      ) : null}
     </section>
   );
 }

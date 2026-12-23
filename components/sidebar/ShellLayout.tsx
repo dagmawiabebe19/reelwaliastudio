@@ -2,6 +2,8 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { Menu } from "lucide-react";
+import { ICON_MD, ICON_STROKE } from "@/components/ui/icon";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { StudioNavProvider } from "@/components/sidebar/studio-nav-context";
 import { CopilotShellHost } from "@/components/copilot/CopilotShellHost";
@@ -36,30 +38,33 @@ export function ShellLayout({
     [],
   );
 
+  const sidebar = (onNavigate?: () => void) => (
+    <Sidebar
+      userEmail={userEmail}
+      creditBalance={creditBalance}
+      isAdmin={isAdmin}
+      pendingApprovalsCount={pendingApprovalsCount}
+      onNavigate={onNavigate}
+    />
+  );
+  const drawer = navOpen ? (
+    <>
+      <button
+        type="button"
+        className="fixed inset-0 z-40 bg-black/60"
+        onClick={() => setNavOpen(false)}
+        aria-label="Close menu"
+      />
+      <div className="fixed inset-y-0 left-0 z-50 shadow-2xl">{sidebar(() => setNavOpen(false))}</div>
+    </>
+  ) : null;
+
   if (isEpisodeStudio) {
     return (
       <CopilotWorkspaceProvider>
         <StudioNavProvider value={navContext}>
           <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-            {navOpen ? (
-              <>
-                <button
-                  type="button"
-                  className="fixed inset-0 z-40 bg-black/60"
-                  onClick={() => setNavOpen(false)}
-                  aria-label="Close navigation"
-                />
-                <div className="fixed inset-y-0 left-0 z-50 shadow-2xl">
-                  <Sidebar
-                    userEmail={userEmail}
-                    creditBalance={creditBalance}
-                    isAdmin={isAdmin}
-                    pendingApprovalsCount={pendingApprovalsCount}
-                    onNavigate={() => setNavOpen(false)}
-                  />
-                </div>
-              </>
-            ) : null}
+            {drawer}
             <CopilotShellHost layout="episode-studio">
               <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</main>
             </CopilotShellHost>
@@ -71,16 +76,23 @@ export function ShellLayout({
 
   return (
     <CopilotWorkspaceProvider>
-      <div className="flex h-dvh min-h-0 overflow-hidden bg-background text-foreground">
-        <Sidebar
-          userEmail={userEmail}
-          creditBalance={creditBalance}
-          isAdmin={isAdmin}
-          pendingApprovalsCount={pendingApprovalsCount}
-        />
+      <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground lg:flex-row">
+        <div className="hidden lg:block">{sidebar()}</div>
+        {drawer}
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-3 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setNavOpen(true)}
+            className="studio-toolbar-btn"
+            aria-label="Menu"
+          >
+            <Menu className={ICON_MD} strokeWidth={ICON_STROKE} aria-hidden />
+          </button>
+          <span className="font-display text-base">ReelWalia Studio</span>
+        </header>
         <CopilotShellHost layout="sidebar">
           <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-6xl px-10 py-12">{children}</div>
+            <div className="mx-auto max-w-5xl px-4 py-6 lg:px-10 lg:py-10">{children}</div>
           </main>
         </CopilotShellHost>
       </div>

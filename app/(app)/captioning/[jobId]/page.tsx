@@ -55,23 +55,18 @@ export default async function CaptionJobPage({ params }: CaptionJobPageProps) {
 
       <PageHeader
         title={job.title}
-        description={`Captioning job · ${job.status.replace(/_/g, " ")}`}
+        description={job.status.replace(/_/g, " ")}
         actions={
           <Link href="/captioning" className="studio-btn studio-btn-secondary text-sm">
-            ← All jobs
+            All captions
           </Link>
         }
       />
 
       <div className="mb-8 rounded-lg border border-border bg-surface-elevated px-4 py-3 text-sm text-muted">
         <p>
-          <strong className="text-foreground">Transcription:</strong> fal Wizper (Whisper v3) ·
-          runs on fal compute, reads the episode directly — no size/extraction limits ·
-          this job ≈ {transcribeCredits} credits
-          {job.duration_seconds ? ` (${Math.ceil(durationSec / 60)} min billed)` : ""}.
-        </p>
-        <p className="mt-1">
-          Music-only or heavy SFX clips may return few cues — add lines manually before approving.
+          Reading the sound costs about {transcribeCredits} credits. If the video is mostly music, some
+          lines may be missing; you can add them below before approving.
         </p>
       </div>
 
@@ -104,7 +99,6 @@ export default async function CaptionJobPage({ params }: CaptionJobPageProps) {
           readyLangs={readyLangs}
           exports={burnedExports}
           perLangCredits={burnInCredits}
-          preset={burnStyle.preset}
         />
       </section>
     </div>

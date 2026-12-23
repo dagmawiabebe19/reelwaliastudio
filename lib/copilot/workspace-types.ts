@@ -33,7 +33,7 @@ export type CopilotPanelPrefs = {
 };
 
 export const DEFAULT_COPILOT_PANEL_PREFS: CopilotPanelPrefs = {
-  collapsed: false,
+  collapsed: true,
   dock: "right",
   mode: "docked",
   width: 380,

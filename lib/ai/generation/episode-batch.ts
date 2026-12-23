@@ -65,6 +65,10 @@ export async function planEpisodeBatchGeneration(input: {
   episodeId: string;
   quality: GenerationQualityMode;
   sceneIds?: string[];
+  /** Use `quality` even for shots saved as quick drafts. */
+  forceQuality?: boolean;
+  /** For callers that already know which pending takes are really running. */
+  ignorePendingTakes?: boolean;
 }): Promise<EpisodeBatchPlan> {
   const { listScenesByEpisode } = await import("@/lib/db/scenes");
   const scenes = await listScenesByEpisode(input.episodeId);
@@ -120,7 +124,7 @@ export async function planEpisodeBatchGeneration(input: {
       continue;
     }
 
-    const takes = await listTakesByScene(scene.id);
+    const takes = input.ignorePendingTakes ? [] : await listTakesByScene(scene.id);
     if (takes.some((take) => take.status === "pending")) {
       skipped.push({
         sceneId: scene.id,
@@ -143,7 +147,10 @@ export async function planEpisodeBatchGeneration(input: {
       });
       continue;
     }
-    const resolution = resolveVideoResolution(model, sceneQualityMode(scene, input.quality));
+    const resolution = resolveVideoResolution(
+      model,
+      input.forceQuality ? input.quality : sceneQualityMode(scene, input.quality),
+    );
     const durationSeconds = clampVideoDuration(model, scene.duration_seconds);
     const shotIntent = normalizeShotIntent(scene.shot_intent);
     const audioMode =

@@ -11,8 +11,8 @@ import { estimateVideoUsd } from "@/lib/ai/video/catalog";
 export const CREDITS_PER_DOLLAR = 10;
 export const MARKUP = 2.0;
 
-/** FLAG: verify real gpt-image-2 rate against OpenAI pricing before tuning. */
-export const OPENAI_IMAGE_BASE_USD_PER_IMAGE = 0.04;
+/** gpt-image-2, "high" quality, 1024x1536 (OpenAI image generation guide, Dec 2026). */
+export const OPENAI_IMAGE_BASE_USD_PER_IMAGE = 0.165;
 
 /** @deprecated Use estimateCopilotTurnCredits(modelId) for reserve; commit is usage-based. */
 export const COPILOT_TURN_CREDITS = 1;

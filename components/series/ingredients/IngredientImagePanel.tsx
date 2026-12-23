@@ -85,16 +85,16 @@ export function IngredientImagePanel({
   if (isMissing) {
     return (
       <div
-        className={`flex flex-col items-center justify-center gap-2 bg-background p-4 text-center ${aspectClassName}`}
+        className={`flex flex-col items-center justify-center gap-1.5 bg-background p-1 text-center ${aspectClassName}`}
       >
         <ImageOff className="h-6 w-6 text-muted" aria-hidden />
-        <p className="text-xs text-amber-400">Image missing — regenerate</p>
+        <p className="text-xs text-amber-400">No picture</p>
         <button
           type="button"
           className="studio-btn studio-btn-ghost !min-h-7 !px-2 !py-1 !text-[10px]"
           onClick={() => runAction(() => retryIngredientAction(ingredient.id, seriesId))}
         >
-          Regenerate
+          Make · $0.17
         </button>
       </div>
     );

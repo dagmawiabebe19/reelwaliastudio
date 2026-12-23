@@ -71,15 +71,12 @@ export function BurnInPanel({
       <div className="flex items-center gap-2">
         <Clapperboard className="h-4 w-4 text-foreground" />
         <h3 className="font-display text-base text-foreground">
-          Burned-in English MP4 (social)
+          Video with English captions, for TikTok and Instagram
         </h3>
       </div>
       <p className="mt-2 text-sm text-muted">
-        A vertical-friendly video with the approved English captions baked into the
-        picture — open captions for muted autoplay on Instagram/TikTok. Rendered on fal
-        (<code className="text-xs">veed/subtitles</code>), styled bottom-safe, bold, high
-        contrast. The <code className="text-xs">.vtt</code> export above is unchanged; this
-        is an additional output.
+        The captions become part of the picture. Do not upload this one to ReelWalia, which adds its
+        own captions.
       </p>
 
       {!englishApproved ? (
@@ -144,7 +141,7 @@ export function BurnInPanel({
 
           {processing ? (
             <p className="mt-3 text-sm text-muted">
-              Rendering on fal — this takes a few minutes for a full episode. You can leave
+              Making the video. This takes a few minutes for a full episode. You can leave
               this page; it will keep going and recover after a restart.
             </p>
           ) : null}

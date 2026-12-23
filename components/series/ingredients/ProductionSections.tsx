@@ -10,10 +10,9 @@ import {
   deleteIngredientWithCleanupAction,
   getIngredientDeletePreviewAction,
 } from "@/app/(app)/series/[id]/delete-actions";
-import { CreditCostHint } from "@/components/credits/CreditCostHint";
+import { Fold } from "@/components/ui/Fold";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { InsufficientCreditsWall } from "@/components/credits/InsufficientCreditsWall";
-import { estimateImageCredits } from "@/lib/credits/pricing";
 import { RefTag } from "@/components/ui/RefTag";
 import { GenerationStatusLine } from "@/components/ui/GenerationStatusLine";
 import { StatusDot } from "@/components/ui/StatusDot";
@@ -44,11 +43,8 @@ export function LocationsSection({ seriesId, locations }: LocationsSectionProps)
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
-        <h2 className="font-display text-xl text-foreground">
-          Locations <span className="text-muted">({locations.length})</span>
-        </h2>
-        <div className="flex flex-wrap items-end gap-2">
+      <div className="space-y-3">
+        <div className="space-y-3">
           {failedLocationCount > 0 ? (
             <button
               type="button"
@@ -72,8 +68,9 @@ export function LocationsSection({ seriesId, locations }: LocationsSectionProps)
               Clean up failed
             </button>
           ) : null}
+        <Fold title="Add a place">
         <form
-          className="flex flex-wrap items-end gap-2"
+          className="grid w-full gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
@@ -94,23 +91,23 @@ export function LocationsSection({ seriesId, locations }: LocationsSectionProps)
             name="name"
             required
             placeholder="Name"
-            className="rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-sm"
+            className="studio-input"
           />
           <input
             name="description"
             required
-            placeholder="Location description…"
-            className="min-w-[14rem] rounded-md border border-border bg-surface-elevated px-3 py-1.5 text-sm"
+            placeholder="What it looks like"
+            className="studio-input"
           />
           <button
             type="submit"
             disabled={pending}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+            className="studio-btn studio-btn-secondary justify-self-start"
           >
-            Generate from description
+            Make picture · about $0.17
           </button>
-          <CreditCostHint cost={estimateImageCredits(1)} available={null} />
         </form>
+        </Fold>
         </div>
       </div>
       {insufficientCredits ? (
@@ -124,11 +121,11 @@ export function LocationsSection({ seriesId, locations }: LocationsSectionProps)
         <EmptyState
           variant="panel"
           icon={MapPin}
-          title="No locations yet"
-          description="Describe a location above and generate an establishing shot."
+          title="No places yet"
+          description="They are added for you when you make a new episode."
         />
       ) : (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           {locations.map((item) => (
             <IngredientCard key={item.id} ingredient={item} seriesId={seriesId} />
           ))}

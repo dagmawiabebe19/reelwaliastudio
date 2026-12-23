@@ -11,6 +11,7 @@ import {
 } from "@/lib/ai/video/catalog";
 import type { TakeJobParams } from "@/lib/ai/video/providers/types";
 import { normalizeSeedanceAudioMode, type SeedanceAudioMode } from "@/lib/ai/video/seedance-constants";
+import { assertWithinLimits } from "@/lib/credits/limits";
 import { reserveCreditsChecked } from "@/lib/credits/meter";
 import { releaseReservation } from "@/lib/credits/mutations";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
@@ -103,6 +104,11 @@ export async function queueTakes(params: GenerateTakeParams, userId: string): Pr
   const estimateCredits = estimateVideoCredits(priced);
   const takeCount = Math.min(5, Math.max(1, Math.round(params.takeCount ?? 1)));
   const takeIds: string[] = [];
+  await assertWithinLimits({
+    userId,
+    episodeId: params.episodeId,
+    addUsd: estimateVideoUsd(priced) * takeCount,
+  });
 
   for (let i = 0; i < takeCount; i++) {
     const take = await createTake({

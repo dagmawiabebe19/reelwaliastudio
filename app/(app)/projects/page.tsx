@@ -1,30 +1,45 @@
 import Link from "next/link";
+import { ShowList } from "@/components/home/HomeDashboard";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ProjectList } from "@/components/projects/ProjectList";
-import { getActiveUserId } from "@/lib/auth/getUser";
 import { listProjects } from "@/lib/db/projects";
-import { shouldShowOnboarding } from "@/lib/onboarding/status";
+import { listAllSeries } from "@/lib/db/series";
 
-export default async function ProjectsPage() {
-  const userId = await getActiveUserId();
-  const projects = await listProjects();
-  const showOnboarding = await shouldShowOnboarding(userId, "create-project");
+export default async function ShowsPage() {
+  const [shows, projects] = await Promise.all([listAllSeries(), listProjects()]);
 
   return (
     <section>
       <PageHeader
-        title="Projects"
-        description="Organize projects — each project contains one or more series."
+        title="Shows"
         actions={
-          <Link
-            href="/projects/new"
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            New project
+          <Link href="/new" className="focus-ring studio-btn studio-btn-primary">
+            New episode
           </Link>
         }
       />
-      <ProjectList projects={projects} showOnboarding={showOnboarding} />
+      {shows.length ? (
+        <ShowList shows={shows.map(({ id, title }) => ({ id, title }))} />
+      ) : (
+        <p className="text-sm text-muted">
+          No shows yet. Press New episode and give your first show a name.
+        </p>
+      )}
+      {projects.length ? (
+        <details className="mt-8 text-sm text-muted">
+          <summary className="focus-ring inline-block cursor-pointer rounded hover:text-foreground">
+            Project folders
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {projects.map((project) => (
+              <li key={project.id}>
+                <Link href={`/projects/${project.id}`} className="focus-ring rounded hover:text-foreground">
+                  {project.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }

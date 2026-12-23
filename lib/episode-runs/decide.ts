@@ -1,0 +1,57 @@
+/** Pure rules for "Make episode". No database, no network. */
+export type RunItem = {
+  sceneId: string;
+  title: string;
+  takeId: string | null;
+  retried: boolean;
+  error?: string | null;
+};
+
+export type RunStatus = "making" | "joining" | "done" | "attention";
+
+export type EpisodeRun = {
+  id: string;
+  episode_id: string;
+  series_id: string;
+  user_id: string;
+  status: RunStatus;
+  items: RunItem[];
+  estimate_usd: number;
+  export_id: string | null;
+  message: string | null;
+  created_at: string;
+};
+
+export type ItemState = "waiting" | "ready" | "retry" | "failed";
+
+/**
+ * Only retry when the provider clearly failed. Never when the first try may still be
+ * running (and billing), or when trying again would give the same answer.
+ */
+const NO_RETRY =
+  /may (still )?be running|check there|cancelled|24 hours|polic|moderat|sensitive|inappropriate|inspection|unsafe|denied|not (activated|authorized|enabled)|unauthorized|forbidden|api key|quota|balance|arrear|credits|limit|reference .*missing/i;
+
+export function canRetry(message: string | null | undefined): boolean {
+  return !NO_RETRY.test(message ?? "");
+}
+
+export function decideItem(
+  item: RunItem,
+  take: { status: string; error_message: string | null } | null,
+  job: { state: string; last_error: string | null } | null,
+): { state: ItemState; error?: string } {
+  if (!item.takeId) return { state: "failed", error: item.error ?? "This clip never started." };
+  if (!take) return { state: "failed", error: "This clip was deleted before the episode was joined." };
+  if (take.status === "ready") return { state: "ready" };
+  if (job && !["succeeded", "failed"].includes(job.state)) return { state: "waiting" };
+  const error = job?.last_error ?? take.error_message ?? "The video service could not make this clip.";
+  if (job?.state === "failed" && !item.retried && canRetry(error)) return { state: "retry", error };
+  return { state: "failed", error };
+}
+
+export function attentionMessage(failed: Array<{ title: string; error?: string }>): string {
+  const list = failed.map((shot) => `${shot.title}: ${shot.error ?? "failed"}`).join(" ");
+  return failed.length === 1
+    ? `One clip could not be made. ${list}`
+    : `${failed.length} clips could not be made. ${list}`;
+}

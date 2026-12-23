@@ -6,7 +6,7 @@ import { listCaptioningJobs } from "@/lib/db/captioning";
 const STATUS_LABEL: Record<string, string> = {
   uploaded: "Uploaded",
   transcribing: "Transcribing…",
-  transcribed: "Review English",
+  transcribed: "Check the English",
   translating: "Translating…",
   ready: "Ready",
   failed: "Failed",
@@ -16,18 +16,18 @@ export default async function CaptioningPage() {
   const jobs = await listCaptioningJobs();
 
   return (
-    <div className="mx-auto max-w-4xl px-6 py-10">
+    <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Captioning"
-        description="Upload a finished episode, transcribe the real audio, review English, translate to 12 languages, and export WebVTT for the ReelWalia platform."
+        title="Captions"
+        description="Upload a finished episode to get captions in English and 12 other languages."
       />
 
       <CaptioningUpload />
 
       <section className="mt-10">
-        <h2 className="font-display text-lg text-foreground">Recent jobs</h2>
+        <h2 className="font-display text-lg text-foreground">Your captions</h2>
         {jobs.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">No captioning jobs yet.</p>
+          <p className="mt-3 text-sm text-muted">Nothing here yet.</p>
         ) : (
           <ul className="mt-4 divide-y divide-border rounded-xl border border-border">
             {jobs.map((job) => (

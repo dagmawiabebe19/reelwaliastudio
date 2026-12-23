@@ -3,7 +3,7 @@ import {
   type CopilotPanelPrefs,
 } from "@/lib/copilot/workspace-types";
 
-const STORAGE_KEY = "reelwalia-copilot-panel";
+const STORAGE_KEY = "reelwalia-copilot-panel-v2";
 
 export function loadCopilotPanelPrefs(): CopilotPanelPrefs {
   if (typeof window === "undefined") return DEFAULT_COPILOT_PANEL_PREFS;
@@ -11,7 +11,7 @@ export function loadCopilotPanelPrefs(): CopilotPanelPrefs {
     const raw = localStorage.getItem(STORAGE_KEY);
     // On a small screen the panel would cover the page, so start with it closed.
     const smallScreen = window.innerWidth < 1024;
-    if (!raw) return { ...DEFAULT_COPILOT_PANEL_PREFS, collapsed: smallScreen };
+    if (!raw) return DEFAULT_COPILOT_PANEL_PREFS;
     const parsed = JSON.parse(raw) as Partial<CopilotPanelPrefs>;
     return {
       ...DEFAULT_COPILOT_PANEL_PREFS,

@@ -56,10 +56,10 @@ function parseSegment(episode: Episode, segment: SegmentRecord): ParsedSegment |
   const generationTier =
     normalizeGenerationTier(
       typeof segment.generation_tier === "string" ? segment.generation_tier : null,
-    ) ?? "fast";
+    ) ?? "standard";
   const durationSeconds =
     typeof segment.duration_seconds === "number"
-      ? Math.min(15, Math.max(4, Math.round(segment.duration_seconds)))
+      ? Math.min(45, Math.max(4, Math.round(segment.duration_seconds)))
       : undefined;
 
   const sceneKeyRaw =

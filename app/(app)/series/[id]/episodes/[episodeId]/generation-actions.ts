@@ -3,12 +3,10 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getActiveUserId } from "@/lib/auth/getUser";
-import { formatActionError, type ActionErrorResult } from "@/lib/credits/action-result";
+import { formatActionError } from "@/lib/credits/action-result";
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
-import { isInsufficientCreditsError } from "@/lib/credits/errors";
 import { queueTakes, requireConfiguredVideoModel } from "@/lib/ai/generation/run";
-import { planEpisodeBatchGeneration } from "@/lib/ai/generation/episode-batch";
 import {
   clampVideoDuration,
   getVideoModel,
@@ -23,29 +21,16 @@ import {
 } from "@/lib/ai/video/seedance-constants";
 import { clearFailedTakesWithCleanup } from "@/lib/db/delete";
 import { getScene, updateScene } from "@/lib/db/scenes";
-import { listTakesByScene, setTakeStarred, verifyTakeOwnership } from "@/lib/db/takes";
+import { chooseTake } from "@/lib/episode-runs/advance";
+import { getTake, listTakesByScene, setTakeStarred, verifyTakeOwnership } from "@/lib/db/takes";
 import { reconcileStuckTake } from "@/lib/ai/generation/take-reconcile";
 import { getSignedUrl } from "@/lib/storage/signed-url";
 import { verifyStorageObjectAccess } from "@/lib/storage/verify-access";
 import { resolveAssetUrl } from "@/lib/storage/resolve-urls";
 import { normalizeShotIntent } from "@/lib/production/prompts";
-import type { EpisodeBatchSkippedSegment } from "@/lib/ai/generation/episode-batch";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { parseUuid } from "@/lib/validation/uuid";
 import { headers } from "next/headers";
-
-export type GenerateEpisodeBatchSuccess = {
-  status: "pending";
-  queuedCount: number;
-  skipped: EpisodeBatchSkippedSegment[];
-  estimatedCredits: number;
-  jobs: Array<{ sceneId: string; title: string; takeId: string }>;
-};
-
-export type GenerateEpisodeBatchResult =
-  | GenerateEpisodeBatchSuccess
-  | ActionErrorResult
-  | { error: string; skipped?: EpisodeBatchSkippedSegment[] };
 
 export async function listTakesAction(sceneId: string) {
   try {
@@ -225,7 +210,11 @@ export async function starTakeAction(
     parseUuid(seriesId, "seriesId");
     parseUuid(episodeId, "episodeId");
     await verifyTakeOwnership(takeId, episodeId);
-    await setTakeStarred(takeId, starred);
+    const take = await getTake(takeId);
+    if (!take) return { error: "That clip no longer exists." };
+    // One clip per shot, so replacing a clip never puts both in the film.
+    if (starred) await chooseTake(take.scene_id, takeId);
+    else await setTakeStarred(takeId, false);
     revalidatePath(`/series/${seriesId}/episodes/${episodeId}`);
     return { success: true };
   } catch (error) {
@@ -289,140 +278,5 @@ export async function reconcileTakeAction(
       };
     }
     return { error: error instanceof Error ? error.message : "Reconcile failed." };
-  }
-}
-
-export async function estimateEpisodeBatchAction(input: {
-  seriesId: string;
-  episodeId: string;
-  quality: GenerationQualityMode;
-}) {
-  try {
-    const userId = await getActiveUserId();
-    parseUuid(input.seriesId, "seriesId");
-    parseUuid(input.episodeId, "episodeId");
-
-    const { verifyEpisodeOwnership } = await import("@/lib/db/audio-lines");
-    await verifyEpisodeOwnership(input.episodeId);
-
-    const plan = await planEpisodeBatchGeneration({
-      seriesId: input.seriesId,
-      episodeId: input.episodeId,
-      quality: input.quality,
-    });
-
-    const { getBalance } = await import("@/lib/credits/balance");
-    const balance = await getBalance(userId);
-
-    return {
-      ready: plan.ready.map((segment) => ({
-        sceneId: segment.sceneId,
-        title: segment.title,
-        estimateCredits: segment.estimateCredits,
-      })),
-      skipped: plan.skipped,
-      totalEstimate: plan.totalEstimate,
-      totalUsd: plan.totalUsd,
-      lockedCount: plan.lockedCount,
-      segmentCount: plan.segmentCount,
-      availableCredits: balance.available,
-    };
-  } catch (error) {
-    return formatActionError(error, "Could not estimate episode generation.");
-  }
-}
-
-export async function generateEpisodeBatchAction(input: {
-  seriesId: string;
-  episodeId: string;
-  quality: GenerationQualityMode;
-  generationApproved: boolean;
-}): Promise<GenerateEpisodeBatchResult> {
-  try {
-    const userId = await getActiveUserId();
-    parseUuid(input.seriesId, "seriesId");
-    parseUuid(input.episodeId, "episodeId");
-
-    if (!input.generationApproved) {
-      return {
-        error:
-          "Confirm episode generation after reviewing the lock report and credit estimate.",
-      };
-    }
-
-    const headerStore = await headers();
-    const ip =
-      headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      headerStore.get("x-real-ip")?.trim() ||
-      "unknown";
-    const limit = checkRateLimit(`generate-episode:${userId}:${ip}`, 6, 60_000);
-    if (!limit.ok) {
-      return { error: "Too many episode generation requests. Wait a moment and try again." };
-    }
-
-    const { verifyEpisodeOwnership } = await import("@/lib/db/audio-lines");
-    await verifyEpisodeOwnership(input.episodeId);
-
-    await assertVideoJobsReady();
-    const plan = await planEpisodeBatchGeneration({
-      seriesId: input.seriesId,
-      episodeId: input.episodeId,
-      quality: input.quality,
-    });
-
-    if (plan.ready.length === 0) {
-      const reasons = plan.skipped.map((s) => `${s.title}: ${s.reason}`).join(" ");
-      return {
-        error: reasons
-          ? `No segments are ready to generate. ${reasons}`
-          : "No segments are ready to generate. Build and lock segments first.",
-        skipped: plan.skipped,
-      };
-    }
-
-    await assertSufficientCredits(userId, plan.totalEstimate);
-
-    // Each shot is queued once here; the server finishes them even if the page closes.
-    const jobs: Array<{ sceneId: string; title: string; takeId: string }> = [];
-    for (const segment of plan.ready) {
-      try {
-        const [takeId] = await queueTakes(segment.params, userId);
-        if (takeId) jobs.push({ sceneId: segment.sceneId, title: segment.title, takeId });
-      } catch (error) {
-        if (isInsufficientCreditsError(error) && jobs.length === 0) throw error;
-        plan.skipped.push({
-          sceneId: segment.sceneId,
-          title: segment.title,
-          status: "skipped_references",
-          reason: error instanceof Error ? error.message : "Could not queue segment.",
-        });
-      }
-    }
-
-    if (jobs.length === 0) {
-      return {
-        error: "No segments could be queued for generation.",
-        skipped: plan.skipped,
-      };
-    }
-
-    const path = `/series/${input.seriesId}/episodes/${input.episodeId}`;
-    const queuedEstimate = jobs.reduce((sum, job) => {
-      const match = plan.ready.find((segment) => segment.sceneId === job.sceneId);
-      return sum + (match?.estimateCredits ?? 0);
-    }, 0);
-
-    after(() => runVideoJobs());
-    revalidatePath(path);
-
-    return {
-      status: "pending" as const,
-      queuedCount: jobs.length,
-      skipped: plan.skipped,
-      estimatedCredits: queuedEstimate,
-      jobs,
-    };
-  } catch (error) {
-    return formatActionError(error, "Episode generation failed to start.");
   }
 }

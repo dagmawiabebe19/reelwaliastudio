@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWithinLimits } from "@/lib/credits/limits";
+import { creditsToUsd } from "@/lib/credits/spend-math";
 import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { getActiveUserId } from "@/lib/auth/getUser";
@@ -765,6 +767,7 @@ export async function runCopilotStream(input: {
   };
 
   try {
+    await assertWithinLimits({ userId, addUsd: creditsToUsd(turnEstimate) });
     try {
       reservationId = await reserveCredits(
         userId,

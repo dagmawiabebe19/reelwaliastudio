@@ -378,11 +378,12 @@ export function GenerationPanel({
 
       <Button
         type="button"
+        variant="secondary"
         onClick={handleGenerate}
         disabled={pending || !canGenerate}
         className="w-full"
       >
-        {pending ? "Working…" : `Generate · about ${formatUsd(estimatedUsd)}`}
+        {pending ? "Working…" : `Make only this clip · about ${formatUsd(estimatedUsd)}`}
       </Button>
 
       <div className="text-center" aria-live="polite">

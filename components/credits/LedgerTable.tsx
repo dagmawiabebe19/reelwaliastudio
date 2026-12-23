@@ -1,70 +1,34 @@
 import { formatCredits } from "@/lib/credits/format";
 import type { CreditLedgerEntry } from "@/lib/credits/types";
 
-function formatLedgerType(type: string): string {
-  return type.replace(/_/g, " ");
-}
+const LABELS: Record<string, string> = {
+  reservation: "Set aside",
+  commit: "Charged",
+  refund: "Returned",
+};
 
-function formatWhen(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(iso));
-}
-
-interface LedgerTableProps {
-  entries: CreditLedgerEntry[];
-}
-
-export function LedgerTable({ entries }: LedgerTableProps) {
-  if (entries.length === 0) {
-    return <p className="text-sm text-muted">No ledger entries.</p>;
-  }
-
+export function LedgerTable({ entries }: { entries: CreditLedgerEntry[] }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full min-w-[640px] text-left text-sm">
-        <thead className="border-b border-border bg-surface-elevated text-xs uppercase tracking-wide text-muted">
-          <tr>
-            <th className="px-4 py-3 font-medium">When</th>
-            <th className="px-4 py-3 font-medium">Type</th>
-            <th className="px-4 py-3 font-medium">Amount</th>
-            <th className="px-4 py-3 font-medium">Balance after</th>
-            <th className="px-4 py-3 font-medium">Status</th>
-            <th className="px-4 py-3 font-medium">Reference</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {entries.map((entry) => (
-            <tr key={entry.id} className="bg-surface">
-              <td className="whitespace-nowrap px-4 py-3 text-muted">
-                {formatWhen(entry.created_at)}
-              </td>
-              <td className="px-4 py-3 capitalize text-foreground">
-                {formatLedgerType(entry.type)}
-              </td>
-              <td
-                className={`px-4 py-3 font-medium tabular-nums ${
-                  entry.amount >= 0 ? "text-emerald-600" : "text-foreground"
-                }`}
-              >
-                {entry.amount >= 0 ? "+" : ""}
-                {formatCredits(entry.amount)}
-              </td>
-              <td className="px-4 py-3 tabular-nums text-foreground">
-                {formatCredits(entry.balance_after)}
-              </td>
-              <td className="px-4 py-3 capitalize text-muted">{entry.status}</td>
-              <td
-                className="max-w-[240px] truncate px-4 py-3 text-muted"
-                title={entry.reference ?? undefined}
-              >
-                {entry.reference ?? "—"}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+      {entries.map((entry) => (
+        <li key={entry.id} className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
+          <span className="min-w-0">
+            <span className="block text-foreground first-letter:uppercase">
+              {LABELS[entry.type] ?? entry.type.replace(/_/g, " ")}
+            </span>
+            <span className="block truncate text-xs text-muted" title={entry.reference ?? undefined}>
+              {new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(
+                new Date(entry.created_at),
+              )}
+              {entry.reference ? ` · ${entry.reference}` : ""}
+            </span>
+          </span>
+          <span className="shrink-0 font-medium tabular-nums text-foreground">
+            {entry.amount >= 0 ? "+" : ""}
+            {formatCredits(entry.amount)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

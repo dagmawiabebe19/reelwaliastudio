@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWithinLimits, SpendLimitError } from "@/lib/credits/limits";
+import { creditsToUsd } from "@/lib/credits/spend-math";
 import { isAdmin } from "@/lib/auth/isAdmin";
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import {
@@ -167,15 +169,18 @@ export async function runBurnIn(input: {
   const admin = await isAdmin(job.owner_id, input.db);
   let reserved = false;
   try {
+    await assertWithinLimits({ userId: job.owner_id, addUsd: creditsToUsd(estimate) });
     await reserveCredits(job.owner_id, estimate, burnCreditReference(job.id), {
       jobId: job.id,
       kind: "caption-burn",
     });
     reserved = true;
   } catch (error) {
-    if (!admin) {
-      await setBurnStatus(input.db, job.id, "failed", "Could not reserve credits.");
-      return { status: "failed", jobId: job.id, reason: "Could not reserve credits." };
+    if (!admin || error instanceof SpendLimitError) {
+      const reason =
+        error instanceof SpendLimitError ? error.message : "Could not reserve credits.";
+      await setBurnStatus(input.db, job.id, "failed", reason);
+      return { status: "failed", jobId: job.id, reason };
     }
     console.warn("[caption-burn] admin reserve failed, continuing", {
       jobId: job.id,

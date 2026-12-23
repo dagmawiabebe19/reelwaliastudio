@@ -99,16 +99,15 @@ export function FalSafeRestyleControls({
     (character.falSafeStyled && sheetCount > 0);
 
   return (
-    <div className="space-y-2 border-t border-border pt-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs uppercase tracking-widest text-muted">Fal-safe restyle</p>
         {character.falSafeStyled ? (
           <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted">
-            fal-safe styled
+            Restyled
           </span>
         ) : (
           <span className="rounded bg-background px-1.5 py-0.5 text-[10px] text-muted">
-            pre-restyle
+            Not restyled
           </span>
         )}
         {phase ? (

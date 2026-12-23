@@ -83,6 +83,7 @@ export function EpisodeStudioPage(props: EpisodeStudioPageProps) {
           {...props}
           showIngredients={showIngredients}
           onCloseIngredients={() => setShowIngredients(false)}
+          onShowIngredients={() => setShowIngredients(true)}
         />
       </div>
     </div>

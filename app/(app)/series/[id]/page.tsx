@@ -15,7 +15,6 @@ import {
 } from "@/lib/production/library-data";
 import { resolveSeriesKeyArtUrl } from "@/lib/dashboard/home-data";
 import { resolveAssetUrls } from "@/lib/storage/resolve-urls";
-import { shouldShowOnboarding } from "@/lib/onboarding/status";
 import { listScreenplayScenes, queryScreenplayBySeries } from "@/lib/db/screenplays";
 import { buildScreenplayDigest, formatScreenplayDigestForCopilot } from "@/lib/screenplay/digest";
 
@@ -64,7 +63,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
   const { id } = await params;
 
   try {
-    const userId = await safeSeriesLoad("auth", id, "", getActiveUserId);
+    await safeSeriesLoad("auth", id, "", getActiveUserId);
 
     const series = await safeSeriesLoad("series fetch", id, null, () => getSeries(id));
     if (!series) notFound();
@@ -170,13 +169,6 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
       title: ep.title,
     }));
 
-    const showOnboardingPlanEpisode = userId
-      ? await safeSeriesLoad("onboarding status", id, false, () =>
-          shouldShowOnboarding(userId, "plan-episode", {
-            episodeCount: activeEpisodes.length + archivedEpisodes.length,
-          }),
-        )
-      : false;
 
     const keyArtPickableIngredients = ingredients.filter(
       (i) =>
@@ -241,7 +233,6 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
           tool_args: m.tool_args as Record<string, unknown> | null,
           tool_result: m.tool_result as Record<string, unknown> | null,
         }))}
-        showOnboardingPlanEpisode={showOnboardingPlanEpisode}
         keyArtUrl={keyArtUrl}
         keyArtPickableIngredients={keyArtPickableIngredients}
         screenplay={

@@ -97,6 +97,8 @@ export async function getHomeDashboardData(userId: string): Promise<HomeDashboar
         )`,
       )
       .eq("status", "pending")
+      // Anything older is a leftover, not something being made.
+      .gte("created_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString())
       .eq("scenes.episodes.series.projects.owner_id", userId)
       .order("created_at", { ascending: false })
       .limit(20),

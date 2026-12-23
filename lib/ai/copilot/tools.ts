@@ -23,7 +23,7 @@ export const COPILOT_TOOLS: Anthropic.Tool[] = [
                 enum: ["EP_01", "EP_02", "EP_03", "Storyboard-only"],
                 description: "Storyboard bucket in the SEGMENTS panel. Default EP_01 when omitted.",
               },
-              duration_seconds: { type: "number", description: "Suggested clip length in seconds (4–15)." },
+              duration_seconds: { type: "number", description: "Suggested clip length in seconds (4–45; prefer 10–20)." },
               orientation: { type: "string", enum: ["portrait", "landscape"] },
               shot_intent: {
                 type: "string",
