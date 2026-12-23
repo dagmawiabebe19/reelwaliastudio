@@ -45,6 +45,7 @@ import { mixFilm } from "@/lib/film/mix";
 import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
+import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
 import { buildQwenImageRequest, createPacer, qwenImageUrl } from "@/lib/ai/image/qwen-request";
 import { pickOutfits } from "@/lib/production/pick-outfit";
 import { encodeWav, readVoiceWav, trimVoice, voicesForShot, VOICE_SAMPLE_RATE } from "@/lib/production/voices";
@@ -591,6 +592,14 @@ test("episode plans are cleaned, reuse known cast and are priced", () => {
   assert.throws(() => parsePlanJson("sorry"), /unreadable/);
   assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", wardrobe: "", voice: "Low" });
   assert.equal(mentionsName("Sara also looks", "Al"), false);
+});
+
+test("the picture model gets the whole look of a person", () => {
+  const prompt = buildCharacterHeadshotPrompt(
+    "Kenyan man, 36, very dark skin, strong square jaw, close-cropped hair, short neat beard.\nWears: Charcoal suit\nVoice: Deep baritone",
+  );
+  for (const part of ["Kenyan man, 36", "very dark skin", "square jaw", "close-cropped hair", "short neat beard"]) assert.ok(prompt.includes(part), part);
+  assert.ok(!/Charcoal|baritone|painterly/.test(prompt));
 });
 
 test("the episode page shows one next step", () => {

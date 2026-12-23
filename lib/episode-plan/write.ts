@@ -67,7 +67,7 @@ The show's bible
 
 Cast and places
 - Reuse the existing cast and places whenever they fit, with exactly the same names. Only add someone or somewhere new when the story needs it.
-- description of a person: age, gender, ethnicity, face, hair, build. Only how they look. Characters must be adults unless the script says otherwise.
+- description of a person: age, gender, ethnicity, exact skin tone, face shape, hairstyle, facial hair, build. Only how they look. No two people may be easy to mix up: give each a different face shape, hairstyle, facial hair and build. Characters must be adults unless the script says otherwise.
 - wardrobe: one exact outfit with colours and fabrics that says who they are, in under 20 words. Existing cast keep what they already wear, word for word, unless the story changes it.
 - voice: pitch, pace and accent in under 12 words.
 - description of a place: what the empty room or location looks like, with light and colours. No people.

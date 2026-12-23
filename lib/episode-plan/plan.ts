@@ -35,6 +35,9 @@ export const MAX_SHOT_SECONDS = 20;
 export const MAX_SHOTS = 15;
 export const MAX_NEW_CAST = 6;
 export const MAX_NEW_PLACES = 6;
+/** The cheaper picture model is only fast enough for three people at once. The rest use the main one. */
+export const CHEAP_ANGLE_PEOPLE = 3;
+
 /** Headshot plus five angles. */
 export const PICTURES_PER_PERSON = 6;
 
@@ -154,7 +157,10 @@ export function planCost(
   const places = newOnes(plan.places, known.places).length;
   const pictureCount = people * PICTURES_PER_PERSON + places;
   const video = planSeconds(plan) * price.videoPerSecond;
-  const pictures = (people + places) * price.perPicture + people * (PICTURES_PER_PERSON - 1) * price.perAngle;
+  const cheap = Math.min(people, CHEAP_ANGLE_PEOPLE);
+  const pictures =
+    (people + places) * price.perPicture +
+    (PICTURES_PER_PERSON - 1) * (cheap * price.perAngle + (people - cheap) * price.perPicture);
   // Music, room sound and one quality check per clip.
   const finish = soundUsd(planSeconds(plan)) + plan.shots.length * CHECK_USD;
   return { video, pictures, pictureCount, finish, total: video + pictures + finish };

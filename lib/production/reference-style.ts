@@ -1,5 +1,9 @@
 /** Default fal-safe style appended to character image prompts when a series has none set. */
 export const DEFAULT_REFERENCE_STYLE =
+  "real photograph, natural skin texture with visible pores, true-to-life skin tone, fictional person not resembling any real individual";
+
+/** Only existed to pass Seedance's filter. Video is always HappyWan now, so shows saved with it use the new one. */
+const OLD_DEFAULT_REFERENCE_STYLE =
   "high-end cinematic film still, subtle painterly rendering, matte stylized skin texture, fictional person not resembling any real individual";
 
 export type RestyleCascadeStatus =
@@ -38,7 +42,7 @@ export type FalSafeRestyleMeta = {
 
 export function normalizeReferenceStyle(value: string | null | undefined): string {
   const trimmed = value?.trim() ?? "";
-  return trimmed || DEFAULT_REFERENCE_STYLE;
+  return !trimmed || trimmed === OLD_DEFAULT_REFERENCE_STYLE ? DEFAULT_REFERENCE_STYLE : trimmed;
 }
 
 export function appendReferenceStyle(prompt: string, referenceStyle: string | null | undefined): string {
