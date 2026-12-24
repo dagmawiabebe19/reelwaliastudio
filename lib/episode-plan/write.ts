@@ -35,7 +35,7 @@ const SYSTEM = `You are the whole creative team of a hit vertical microdrama stu
 Answer with one JSON object and nothing else:
 {"showTitle": string, "title": string, "logline": string,
  "adaptation": {"hook": string, "cliffhanger": string, "kept": [string], "changed": [string]},
- "bible": {"look": string, "grade": "natural"|"warm"|"cool"|"moody"|"vivid", "music": string, "sound": string, "outline": [{"title": string, "logline": string}]},
+ "bible": {"synopsis": string, "look": string, "grade": "natural"|"warm"|"cool"|"moody"|"vivid", "music": string, "sound": string, "outline": [{"title": string, "logline": string}]},
  "cast": [{"name": string, "description": string, "wardrobe": string, "voice": string}],
  "places": [{"name": string, "description": string}],
  "shots": [{"title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
@@ -60,11 +60,12 @@ Microdrama shape
 - About 2 spoken words per second at most. Short lines people would really say.
 
 The show's bible
+- synopsis: the whole show, not just this episode, in exactly one sentence of 20 to 40 words that makes a stranger want to watch. Say who the hero is, what happens to them and the impossible choice or danger they face. Plain words, present tense, no character names, no ending given away.
 - look: camera, lens, light, colour palette and production design in under 60 words. It is repeated in every shot, so no people or events.
 - music: instruments, tempo and how the score builds, in under 40 words. No artist or song names.
 - sound: the show's sound world in under 25 words.
 - outline: 6 to 10 episodes, or, for a full screenplay, the whole story in order through to its ending: about one episode per 2 or 3 pages, 40 at most, and say which scenes each one covers. Episode 1 is this one. Each logline is one or two sentences and ends on its own hook. Follow the source.
-- If the show already has a bible, follow it and leave every text and list in "bible" empty. showTitle is only for a new show: the user's title if they gave one, then the screenplay's own title, or else 1 to 5 words.
+- If the show already has a bible, follow it and leave every text and list in "bible" empty, except synopsis when the bible has none. showTitle is only for a new show: the user's title if they gave one, then the screenplay's own title, or else 1 to 5 words.
 
 Cast and places
 - Reuse the existing cast and places whenever they fit, with exactly the same names. Only add someone or somewhere new when the story needs it.

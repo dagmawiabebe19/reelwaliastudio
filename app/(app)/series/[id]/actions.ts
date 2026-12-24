@@ -7,9 +7,12 @@ import { createEpisode, updateEpisodeStatus } from "@/lib/db/episodes";
 import { deleteIngredientWithCleanup } from "@/lib/db/delete";
 import { updateIngredient, verifySeriesOwnership } from "@/lib/db/ingredients";
 import {
+  getSeries,
+  updateSeries,
   updateSeriesBrief,
   updateSeriesOrientation,
 } from "@/lib/db/series";
+import { toBible } from "@/lib/episode-plan/series";
 import { updateSeriesMemoryMarkdown } from "@/lib/db/series-memory";
 import { finalizeIngredientUpload } from "@/lib/storage/finalize-ingredient";
 import { bucketForIngredient } from "@/lib/storage/buckets";
@@ -167,6 +170,20 @@ export async function saveSeriesBriefAction(seriesId: string, briefMarkdown: str
 
 export async function updateSeriesBriefAction(seriesId: string, briefMarkdown: string) {
   return saveSeriesBriefAction(seriesId, briefMarkdown);
+}
+
+export async function updateSeriesSynopsisAction(seriesId: string, synopsis: string) {
+  try {
+    await verifySeriesOwnership(seriesId);
+    const series = await getSeries(seriesId);
+    if (!series) return { error: "Show not found." };
+    const bible = toBible({ ...toBible(series.bible), synopsis: String(synopsis ?? "") });
+    await updateSeries(seriesId, { bible });
+    revalidatePath(`/series/${seriesId}`);
+    return { synopsis: bible.synopsis };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Save failed." };
+  }
 }
 
 export async function updateSeriesMemoryAction(seriesId: string, memoryMarkdown: string) {

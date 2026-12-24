@@ -25,7 +25,7 @@ import {
   type EpisodePlan,
 } from "@/lib/episode-plan/plan";
 import { writingPrice } from "@/lib/episode-plan/screenplay";
-import type { SeriesBible } from "@/lib/episode-plan/series";
+import { MAX_SYNOPSIS, type SeriesBible } from "@/lib/episode-plan/series";
 import { canWrite, StoryFields } from "@/components/new/StoryFields";
 
 export type StoryShow = {
@@ -254,6 +254,17 @@ export function NewStory({
           onChange={(event) => changePlan({ title: event.target.value })}
         />
         {plan.logline ? <p className="mt-1 text-sm text-muted">{plan.logline}</p> : null}
+        {!show ? (
+          <label className="mt-3 block text-sm">
+            <span className="mb-1 block font-medium text-foreground">Show synopsis, in one sentence</span>
+            <textarea
+              className={`${field} !min-h-20 resize-y`}
+              value={plan.bible.synopsis ?? ""}
+              maxLength={MAX_SYNOPSIS}
+              onChange={(event) => changePlan({ bible: { ...plan.bible, synopsis: event.target.value } })}
+            />
+          </label>
+        ) : null}
       </header>
 
       <StorySummary

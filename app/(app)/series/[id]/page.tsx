@@ -211,6 +211,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
           restyle_cascade: series.restyle_cascade ?? null,
         }}
         outline={toBible(series.bible).outline}
+        synopsis={toBible(series.bible).synopsis}
         stats={{ episodeCount: stats.episodeCount }}
         counts={counts}
         ingredients={ingredients}

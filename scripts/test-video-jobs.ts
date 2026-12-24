@@ -40,6 +40,7 @@ import {
   spokenWords,
   storyProblems,
 } from "@/lib/episode-plan/plan";
+import { toBible } from "@/lib/episode-plan/series";
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
@@ -669,7 +670,7 @@ const storyPlan = () =>
       title: "Found",
       cast: [{ name: "Sara", description: "30s", wardrobe: "a red silk dress", voice: "low" }],
       places: [{ name: "Garage", description: "dark" }, { name: "Kitchen", description: "bright" }],
-      bible: { look: "Handheld, amber light", grade: "nonsense", outline: [{ title: "Found", logline: "x" }, {}] },
+      bible: { synopsis: " A maid finds\n a ring. ", look: "Handheld, amber light", grade: "nonsense", outline: [{ title: "Found", logline: "x" }, {}] },
       adaptation: { hook: "A ring", kept: ["the ring", 5] },
       shots: [
         { beat: "hook", title: "A", prompt: "Sara in the Garage finds a ring.", seconds: 20, people: ["Sara"], place: "Garage" },
@@ -684,6 +685,9 @@ test("a story keeps its look, clothes and beats, and weak spots are found", () =
   const plan = storyPlan();
   assert.equal(plan.bible.grade, "natural");
   assert.equal(plan.bible.outline.length, 1);
+  assert.equal(plan.bible.synopsis, "A maid finds a ring.");
+  assert.equal(toBible(JSON.parse(JSON.stringify(plan.bible))).synopsis, "A maid finds a ring.");
+  assert.equal(toBible(null).synopsis, "");
   assert.deepEqual(plan.adaptation.kept, ["the ring"]);
   assert.equal(spokenWords(plan.shots[1].prompt), 3);
   const problems = storyProblems(plan).join("\n");

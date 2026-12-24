@@ -123,7 +123,11 @@ export async function approvePlanAction(input: {
     const showTitle = String(input.showTitle ?? "").trim().slice(0, 120);
     // The show's look is set by its first episode and reused after that.
     const savedBible = toBible(series?.bible);
-    const bible = savedBible.look ? savedBible : plan.bible;
+    const bible = {
+      ...(savedBible.look ? savedBible : plan.bible),
+      // The episode's own line is the fallback, so a new show is never without one.
+      synopsis: savedBible.synopsis || plan.bible.synopsis || (seriesId ? "" : plan.logline),
+    };
     const wardrobe = new Map(
       plan.cast.map((person) => [
         person.name,
@@ -157,7 +161,7 @@ export async function approvePlanAction(input: {
         });
         screenplayId = saved.id;
       }
-    } else if (!savedBible.look && bible.look) {
+    } else if ((!savedBible.look && bible.look) || bible.synopsis !== savedBible.synopsis) {
       await updateSeries(seriesId, { bible });
     }
     for (const person of newOnes(plan.cast, known.people)) {

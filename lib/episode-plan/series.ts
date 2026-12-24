@@ -3,6 +3,8 @@ import { GRADES, toGrade, type Grade } from "@/lib/film/sound-plan";
 /** A show's look, music and sound, decided once and reused by every episode. Pure code. */
 export type OutlineEpisode = { title: string; logline: string };
 export type SeriesBible = {
+  /** The whole show in one sentence, for viewers. */
+  synopsis: string;
   /** Camera, light, colour and production design, in words the video model understands. */
   look: string;
   grade: Grade;
@@ -11,8 +13,9 @@ export type SeriesBible = {
   outline: OutlineEpisode[];
 };
 
-export const EMPTY_BIBLE: SeriesBible = { look: "", grade: "natural", music: "", sound: "", outline: [] };
+export const EMPTY_BIBLE: SeriesBible = { synopsis: "", look: "", grade: "natural", music: "", sound: "", outline: [] };
 export const MAX_OUTLINE = 40;
+export const MAX_SYNOPSIS = 400;
 export { GRADES };
 
 const text = (value: unknown, max: number) =>
@@ -22,6 +25,7 @@ const text = (value: unknown, max: number) =>
 export function toBible(raw: unknown): SeriesBible {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return {
+    synopsis: text(input.synopsis, MAX_SYNOPSIS),
     look: text(input.look, 600),
     grade: toGrade(input.grade),
     music: text(input.music, 400),

@@ -187,6 +187,7 @@ export const PLAN_SCHEMA = object({
   fixes: strings,
   adaptation: object({ hook: STRING, cliffhanger: STRING, kept: strings, changed: strings }),
   bible: object({
+    synopsis: STRING,
     look: STRING,
     grade: { type: "string", enum: [...GRADES] },
     music: STRING,

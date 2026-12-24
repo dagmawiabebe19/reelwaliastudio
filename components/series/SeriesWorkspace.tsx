@@ -8,6 +8,7 @@ import { OrientationToggle } from "@/components/series/OrientationToggle";
 import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
 import { ArtworkPanel } from "@/components/series/ArtworkPanel";
+import { SeriesSynopsis } from "@/components/series/SeriesSynopsis";
 import { KeyArtSection } from "@/components/series/KeyArtSection";
 import { ScreenplaySection, type ScreenplayCardData } from "@/components/series/ScreenplaySection";
 import { IngredientsSection } from "@/components/series/ingredients/IngredientsSection";
@@ -44,6 +45,7 @@ interface SeriesWorkspaceProps {
     restyle_cascade?: Json | null;
   };
   outline: OutlineEpisode[];
+  synopsis: string;
   stats: {
     episodeCount: number;
   };
@@ -81,6 +83,7 @@ interface SeriesWorkspaceProps {
 export function SeriesWorkspace({
   series,
   outline,
+  synopsis,
   stats,
   counts,
   ingredients,
@@ -177,6 +180,8 @@ export function SeriesWorkspace({
           New episode
         </Link>
       </header>
+
+      <SeriesSynopsis key={synopsis} seriesId={series.id} initial={synopsis} />
 
       <nav aria-label="Show" className="mb-6 flex gap-1 border-b border-border">
         {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
