@@ -37,6 +37,7 @@ export function ArtworkPanel({
     ...places.slice(0, 1).map((item) => item.id),
   ]);
   const [style, setStyle] = useState<TitleStyle>("bold");
+  const [words, setWords] = useState(title);
   const [ideas, setIdeas] = useState("");
   const [art, setArt] = useState<ArtState | null>(null);
   const [step, setStep] = useState<Step | null>(null);
@@ -48,6 +49,7 @@ export function ArtworkPanel({
     if (!response.ok) throw new Error(answer.error);
     setArt(answer);
     if (answer.poster) setStyle(answer.poster.style);
+    if (answer.poster?.title) setWords(answer.poster.title);
   }, [seriesId]);
 
   useEffect(() => {
@@ -64,7 +66,7 @@ export function ArtworkPanel({
           response = await fetch(`/api/series/${seriesId}/artwork`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ step: next, style: nextStyle, ideas, pictures: chosen }),
+            body: JSON.stringify({ step: next, style: nextStyle, title: words, ideas, pictures: chosen }),
           });
         } catch {
           throw new Error("The connection dropped. The picture may still be finishing, so refresh in a few minutes before making another.");
@@ -93,6 +95,8 @@ export function ArtworkPanel({
   }
 
   const busy = step !== null;
+  const wanted = words.replace(/\s+/g, " ").trim() || title;
+  const titleChanged = (["poster", "banner"] as const).some((kind) => art?.[kind] && art[kind].title !== wanted);
   const lead = people.find((item) => item.id === chosen.find((id) => people.some((person) => person.id === id)));
 
   if (!people.length && !places.length) {
@@ -164,7 +168,7 @@ export function ArtworkPanel({
       <div>
         <h2 className="font-display text-lg text-foreground">Poster and banner</h2>
         <p className="mt-1 text-sm text-muted">
-          A tall poster and a matching wide banner, made from your cast and places. The only words are the series title.
+          A tall poster and a matching wide banner, made from your cast and places. The title is the only text.
         </p>
       </div>
 
@@ -176,14 +180,24 @@ export function ArtworkPanel({
       {art?.bannerIsOld && !busy ? (
         <p className="text-sm text-foreground">The poster is newer than the banner. Make the banner again so they match.</p>
       ) : null}
-      {(art?.poster?.titleIsOld || art?.banner?.titleIsOld) && !busy ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-foreground">
-          The title on the pictures is not up to date.
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block w-full max-w-sm text-sm font-medium text-foreground">
+          Title on the pictures
+          <input
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+            disabled={busy}
+            maxLength={120}
+            placeholder={title}
+            className="focus-ring mt-2 w-full rounded-md border border-border bg-background px-3 py-2 text-sm font-normal text-foreground placeholder:text-muted"
+          />
+        </label>
+        {titleChanged && !busy ? (
           <button type="button" className={BUTTON} onClick={() => run(["title"])}>
             Update title · free
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       <fieldset disabled={busy}>
         <legend className="text-sm font-medium text-foreground">Title style</legend>

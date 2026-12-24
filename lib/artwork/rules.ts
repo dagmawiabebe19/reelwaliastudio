@@ -30,9 +30,9 @@ export function artUsd(usage: Usage | undefined): number {
 }
 
 export type ArtRequest =
-  | { step: "poster"; style: TitleStyle; ideas: string; pictures: string[] }
-  | { step: "banner"; style: TitleStyle; ideas: string }
-  | { step: "title"; style: TitleStyle };
+  | { step: "poster"; style: TitleStyle; title: string; ideas: string; pictures: string[] }
+  | { step: "banner"; style: TitleStyle; title: string; ideas: string }
+  | { step: "title"; style: TitleStyle; title: string };
 
 export function toStyle(value: unknown): TitleStyle {
   return TITLE_STYLES.find((item) => item.value === value)?.value ?? "bold";
@@ -42,11 +42,13 @@ export function readArtRequest(raw: unknown): ArtRequest | null {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const style = toStyle(input.style);
   const ideas = typeof input.ideas === "string" ? input.ideas.trim().slice(0, 600) : "";
-  if (input.step === "title") return { step: "title", style };
-  if (input.step === "banner") return { step: "banner", style, ideas };
+  // Empty means the series title.
+  const title = typeof input.title === "string" ? input.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (input.step === "title") return { step: "title", style, title };
+  if (input.step === "banner") return { step: "banner", style, title, ideas };
   if (input.step !== "poster") return null;
   const pictures = Array.isArray(input.pictures) ? input.pictures.filter((id): id is string => typeof id === "string") : [];
-  return { step: "poster", style, ideas, pictures };
+  return { step: "poster", style, title, ideas, pictures };
 }
 
 export type ArtPerson = { name: string; description: string; outfit: string };
@@ -113,7 +115,7 @@ export function bannerPrompt(brief: ArtBrief): string {
 /** Where the title sits. It stays visible when ReelWalia crops a poster to 9:16 or a banner to 21:9. */
 export const TITLE_BOX = {
   poster: { left: 122, top: 1100, width: 780, height: 330, maxSize: 210, lines: 3 },
-  banner: { left: 150, top: 230, width: 740, height: 560, maxSize: 210, lines: 4 },
+  banner: { left: 120, top: 230, width: 590, height: 560, maxSize: 210, lines: 4 },
 } as const;
 
 /** The largest title that fits: every way to break the lines is compared. `measure` gives a width in ems. */

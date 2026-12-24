@@ -34,7 +34,7 @@ const WAIT_MS = 270_000;
 
 export type ArtState = Record<
   ArtKind,
-  { url: string | null; download: string | null; plainDownload: string; titleIsOld: boolean; style: TitleStyle } | null
+  { url: string | null; download: string | null; plainDownload: string; title: string | null; style: TitleStyle } | null
 > & { bannerIsOld: boolean };
 
 type Saved = { id: string; storage_path: string; prompt: string | null; created_at: string };
@@ -97,8 +97,8 @@ export async function getArtState(work: Work): Promise<ArtState> {
     const current = titled && titled.created_at > art.created_at ? titled : null;
     const [url, titledLink, plainDownload] = await Promise.all([
       getSignedUrl(BUCKET, (current ?? art).storage_path),
-      current ? downloadLink(current.storage_path, artFileName(series.title, kind, true)) : null,
-      downloadLink(art.storage_path, artFileName(series.title, kind, false)),
+      current ? downloadLink(current.storage_path, artFileName(current.prompt || series.title, kind, true)) : null,
+      downloadLink(art.storage_path, artFileName(current?.prompt || series.title, kind, false)),
     ]);
     return {
       madeAt: art.created_at,
@@ -106,7 +106,7 @@ export async function getArtState(work: Work): Promise<ArtState> {
         url,
         download: titledLink,
         plainDownload,
-        titleIsOld: current?.prompt !== series.title,
+        title: current?.prompt ?? null,
         style: toStyle(titled?.storage_path.match(/-title-([a-z]+)-/)?.[1]),
       },
     };
@@ -243,7 +243,7 @@ function savedIds(prompt: string | null): string[] {
 
 export async function makeArt(work: Work, request: ArtRequest): Promise<void> {
   if (request.step === "title") {
-    const { title } = await readSeries(work.seriesId);
+    const title = request.title || (await readSeries(work.seriesId)).title;
     const arts = await Promise.all((["poster", "banner"] as const).map(async (kind) => ({ kind, art: await newest(work, `${kind}-art`) })));
     if (!arts.some((item) => item.art)) throw new Error("Make a poster first.");
     for (const { kind, art } of arts) {
@@ -269,5 +269,5 @@ export async function makeArt(work: Work, request: ArtRequest): Promise<void> {
   const prompt = kind === "poster" ? posterPrompt(brief) : bannerPrompt(brief);
   const art = await paint(work, kind, prompt, [...first, ...(await Promise.all(files.map(open)))]);
   await save(work, kind, "art", art, { model: MODEL, prompt: JSON.stringify({ pictures: brief.ids, prompt }) });
-  await addTitle(work, kind, art, brief.title, request.style);
+  await addTitle(work, kind, art, request.title || brief.title, request.style);
 }

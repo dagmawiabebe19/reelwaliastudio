@@ -1093,7 +1093,7 @@ test("poster and banner share one cast and never ask the AI for words", () => {
     assert.match(prompt, /Rain/);
   }
   assert.equal(readArtRequest({ step: "everything" }), null);
-  assert.deepEqual(readArtRequest({ step: "title", style: "nonsense" }), { step: "title", style: "bold" });
+  assert.deepEqual(readArtRequest({ step: "title", style: "nonsense", title: " Westlands  " }), { step: "title", style: "bold", title: "Westlands" });
   assert.equal(artFileName("Who? Me", "banner", false), "Who Me - Banner (no title).png");
 });
 
