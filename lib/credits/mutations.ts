@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { MARKUP } from "@/lib/credits/pricing";
 import type { CreditLedgerType } from "@/lib/credits/types";
 
 export async function grantCredits(
@@ -37,7 +38,8 @@ export async function reserveCredits(
     p_user_id: userId,
     p_amount: amount,
     p_reference: reference ?? null,
-    p_metadata: metadata ?? {},
+    // Saved so the provider cost can still be worked out after a price change.
+    p_metadata: { ...metadata, markup: MARKUP },
   });
 
   if (error) {

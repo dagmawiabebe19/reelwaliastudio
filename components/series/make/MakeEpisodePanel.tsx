@@ -12,7 +12,7 @@ import { useCopilotWorkspace } from "@/components/copilot/CopilotWorkspaceProvid
 import { ReviewDialog } from "@/components/series/make/ReviewDialog";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
-import { formatUsd } from "@/lib/credits/format";
+import { usePrice } from "@/components/credits/PriceProvider";
 import { nextStep, type MakeStatus, type NextStep } from "@/lib/episode-runs/status";
 
 const STEPS = ["Pictures", "Clips", "Final episode", "Review"];
@@ -45,6 +45,7 @@ export function MakeEpisodePanel({
   initialStatus?: MakeStatus | null;
 }) {
   const router = useRouter();
+  const { show } = usePrice();
   const { setCopilotDraft, setCollapsed } = useCopilotWorkspace();
   const [status, setStatus] = useState<MakeStatus | null>(initialStatus);
   const [error, setError] = useState<string | null>(null);
@@ -213,10 +214,13 @@ export function MakeEpisodePanel({
             {copy[step].title}
           </h2>
           <p className="text-sm text-muted">{copy[step].text}</p>
-          {step === "make" && status.remakeUsd > 0 ? (
+          {step === "make" && status.remakeCost > 0 ? (
             <p className="text-sm text-muted">
-              Up to {formatUsd(status.remakeUsd)} more, only if a clip fails its check and is made again.
+              Up to {show(status.remakeCost)} more, only if a clip fails its check and is made again.
             </p>
+          ) : null}
+          {step === "make" && status.freeRemakes ? (
+            <p className="text-sm text-muted">If a clip fails our quality check, we make it again for free.</p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -231,7 +235,7 @@ export function MakeEpisodePanel({
               disabled={busy}
               onClick={() => void run(() => makePicturesAction(episodeId))}
             >
-              Make pictures · {formatUsd(pictures.costUsd)}
+              Make pictures · {show(pictures.cost)}
             </Button>
           ) : null}
           {step === "make" ? (
@@ -242,8 +246,8 @@ export function MakeEpisodePanel({
                 void run(() => 
                   makeEpisodeAction({
                     episodeId,
-                    approvedUsd: status.costUsd,
-                    approvedRemakeUsd: status.remakeUsd,
+                    approved: status.cost,
+                    approvedRemake: status.remakeCost,
                   }),
                 )
               }
@@ -251,17 +255,17 @@ export function MakeEpisodePanel({
               {busy
                 ? "Starting…"
                 : left
-                  ? `Make episode · ${formatUsd(status.costUsd)}`
-                  : `Finish episode · ${formatUsd(status.costUsd)}`}
+                  ? `Make episode · ${show(status.cost)}`
+                  : `Finish episode · ${show(status.cost)}`}
             </Button>
           ) : null}
           {step === "update" ? (
             <Button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => exportEpisodeFilmAction(episodeId, seriesId, status.costUsd))}
+              onClick={() => void run(() => exportEpisodeFilmAction(episodeId, seriesId, status.cost))}
             >
-              {status.costUsd > 0 ? `Update episode · ${formatUsd(status.costUsd)}` : "Update episode"}
+              {status.cost > 0 ? `Update episode · ${show(status.cost)}` : "Update episode"}
             </Button>
           ) : null}
           {status.film ? (

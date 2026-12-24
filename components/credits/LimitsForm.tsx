@@ -3,28 +3,31 @@
 import { useActionState } from "react";
 import { saveLimitsAction } from "@/app/(app)/credits/limits-action";
 import { Button } from "@/components/ui/Button";
-import type { SpendLimits } from "@/lib/credits/spend-math";
+import type { PriceUnit } from "@/lib/credits/price";
+import { usdAsCredits, type SpendLimits } from "@/lib/credits/spend-math";
 
-export function LimitsForm({ limits }: { limits: SpendLimits }) {
+export function LimitsForm({ limits, unit }: { limits: SpendLimits; unit: PriceUnit }) {
+  const name = unit === "usd" ? "$" : "credits";
+  const amount = (usd: number) => (unit === "usd" ? usd : usdAsCredits(usd));
   const [result, save, pending] = useActionState(saveLimitsAction, null);
   return (
     <form action={save} className="space-y-3">
       <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
         {(
           [
-            ["episode", "Per episode, clips only ($)", limits.perEpisodeUsd],
-            ["month", "Per month, everything ($)", limits.perMonthUsd],
+            ["episode", `Per episode, clips only (${name})`, amount(limits.perEpisodeUsd)],
+            ["month", `Per month, everything (${name})`, amount(limits.perMonthUsd)],
           ] as const
-        ).map(([name, label, value]) => (
-          <label key={name} className="flex flex-col justify-end text-sm text-muted">
+        ).map(([field, label, value]) => (
+          <label key={field} className="flex flex-col justify-end text-sm text-muted">
             {label}
             <input
               key={value}
               className="studio-input mt-1"
-              name={name}
+              name={field}
               type="number"
               min="1"
-              step="0.01"
+              step={unit === "usd" ? "0.01" : "1"}
               required
               defaultValue={value}
             />

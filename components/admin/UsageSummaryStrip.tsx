@@ -56,7 +56,7 @@ export function UsageSummaryStrip({ summary }: UsageSummaryStripProps) {
             {formatUsd(summary.estimatedProviderUsdAllTime)}
           </p>
           <p className="mt-1 text-xs text-muted">
-            Last 7d: {formatUsd(summary.estimatedProviderUsdLast7Days)} · committed ÷ 2 ÷ 10
+            Last 7d: {formatUsd(summary.estimatedProviderUsdLast7Days)}
           </p>
         </div>
 

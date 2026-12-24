@@ -24,10 +24,8 @@ export function InsufficientCreditsWall({
       </p>
       <p className="mt-2 text-muted">
         <Link href="/credits" className="text-accent hover:underline">
-          View balance & history
+          Get more credits
         </Link>
-        {" · "}
-        Purchases coming soon.
       </p>
     </div>
   );

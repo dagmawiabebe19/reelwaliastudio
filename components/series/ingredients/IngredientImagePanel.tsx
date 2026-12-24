@@ -1,5 +1,7 @@
 "use client";
 
+import { PriceFromUsd } from "@/components/credits/PriceProvider";
+import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import { ImageOff } from "lucide-react";
 import { retryIngredientAction } from "@/app/(app)/series/[id]/production-actions";
 import { GeneratingPulse, SkeletonThumbnail } from "@/components/ui/Skeleton";
@@ -94,7 +96,7 @@ export function IngredientImagePanel({
           className="studio-btn studio-btn-ghost !min-h-7 !px-2 !py-1 !text-[10px]"
           onClick={() => runAction(() => retryIngredientAction(ingredient.id, seriesId))}
         >
-          Make · $0.17
+          Make · <PriceFromUsd usd={OPENAI_IMAGE_BASE_USD_PER_IMAGE} />
         </button>
       </div>
     );

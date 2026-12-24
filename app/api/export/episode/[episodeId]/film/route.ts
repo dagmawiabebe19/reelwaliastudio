@@ -22,16 +22,9 @@ export async function POST(request: Request, { params }: RouteParams) {
     parseUuid(episodeId, "episodeId");
     await verifyEpisodeOwnership(episodeId);
 
-    const { seriesId, approvedUsd } = (await request.json()) as {
-      seriesId: string;
-      approvedUsd?: number;
-    };
-    if (!seriesId) {
-      return NextResponse.json({ error: "seriesId required." }, { status: 400 });
-    }
-    parseUuid(seriesId, "seriesId");
+    const { approved } = (await request.json()) as { approved?: number };
 
-    const exportId = await queueEpisodeFilmExport(episodeId, seriesId, Number(approvedUsd ?? 0));
+    const exportId = await queueEpisodeFilmExport(episodeId, Number(approved ?? 0));
     return NextResponse.json({ exportId, status: "pending" });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to start export.";

@@ -2,12 +2,13 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SIGNUP_CREDIT_GRANT_AMOUNT } from "@/lib/credits/constants";
+import { chargedUsd } from "@/lib/credits/spend-math";
 import { categorizeSpendReference, type SpendCategory } from "@/lib/admin/spend-category";
 import type { CreditLedgerEntry } from "@/lib/credits/types";
 
 type LedgerRow = Pick<
   CreditLedgerEntry,
-  "user_id" | "amount" | "type" | "status" | "reference" | "reservation_id" | "created_at"
+  "user_id" | "amount" | "type" | "status" | "reference" | "reservation_id" | "created_at" | "metadata"
 >;
 
 type ProfileRow = {
@@ -72,10 +73,6 @@ function toUtcDateKey(iso: string): string {
   return iso.slice(0, 10);
 }
 
-function estimatedProviderUsd(committedCredits: number): number {
-  return committedCredits / 2 / 10;
-}
-
 async function fetchAllRows<T>(
   table: "credit_ledger" | "profiles" | "credit_balances",
   select: string,
@@ -114,7 +111,7 @@ export async function getAdminUsageDashboard(): Promise<AdminUsageDashboard> {
     fetchAllRows<BalanceRow>("credit_balances", "user_id, available, reserved"),
     fetchAllRows<LedgerRow>(
       "credit_ledger",
-      "user_id, amount, type, status, reference, reservation_id, created_at",
+      "user_id, amount, type, status, reference, reservation_id, created_at, metadata",
     ),
   ]);
 
@@ -256,8 +253,8 @@ export async function getAdminUsageDashboard(): Promise<AdminUsageDashboard> {
       spentAllTime,
       grantedLast7Days,
       spentLast7Days,
-      estimatedProviderUsdAllTime: estimatedProviderUsd(spentAllTime),
-      estimatedProviderUsdLast7Days: estimatedProviderUsd(spentLast7Days),
+      estimatedProviderUsdAllTime: chargedUsd(ledger),
+      estimatedProviderUsdLast7Days: chargedUsd(ledger, sevenDaysAgo),
       welcomeBurnedCount,
     },
     accounts,

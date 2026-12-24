@@ -2,7 +2,7 @@ import "server-only";
 
 import { planEpisodeBatchGeneration } from "@/lib/ai/generation/episode-batch";
 import { queueTakes } from "@/lib/ai/generation/run";
-import { assertWithinLimits } from "@/lib/credits/limits";
+import { assertWithinLimits, getPriceUnit } from "@/lib/credits/limits";
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import { listScenesByEpisode } from "@/lib/db/scenes";
 import { listTakesForScenes } from "@/lib/db/takes";
@@ -13,6 +13,7 @@ import { EDIT_USD } from "@/lib/film/edit-rules";
 import { CHECK_USD, remakeAllowanceUsd } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
+import { priceApproved, priceIn } from "@/lib/credits/price";
 import { usdToCredits } from "@/lib/credits/pricing";
 import { REVIEW_USD } from "@/lib/review/rules";
 import { reviewsReady } from "@/lib/review/store";
@@ -81,13 +82,13 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
   };
 }
 
-/** Start making every missing clip. `approvedUsd` is the price the user saw and accepted. */
+/** Start making every missing clip. `approved` is the price the user saw and accepted, in their own unit. */
 export async function startEpisodeRun(input: {
   seriesId: string;
   episodeId: string;
   userId: string;
-  approvedUsd: number;
-  approvedRemakeUsd: number;
+  approved: number;
+  approvedRemake: number;
 }): Promise<void> {
   // Before any paid work, so a missing migration can never cost money.
   await Promise.all([assertVideoJobsReady(), assertEpisodeRunsReady(), assertSeriesBuilderReady()]);
@@ -97,7 +98,8 @@ export async function startEpisodeRun(input: {
     const first = plan.problems[0];
     throw new Error(`Some shots aren't ready. ${first.title}: ${first.reason}`);
   }
-  if (plan.totalUsd > input.approvedUsd + 0.005) {
+  const unit = await getPriceUnit(input.userId);
+  if (!priceApproved(priceIn(unit, plan.totalUsd, plan.totalCredits), input.approved)) {
     throw new Error("The cost changed since you opened this page. Check the new price and try again.");
   }
   if (plan.totalUsd > 0) {
@@ -124,7 +126,8 @@ export async function startEpisodeRun(input: {
     user_id: input.userId,
     items,
     estimate_usd: plan.totalUsd,
-    remake_usd: Math.min(plan.remakeUsd, input.approvedRemakeUsd),
+    // Free for customers, so there is nothing for them to approve.
+    remake_usd: unit === "credits" ? plan.remakeUsd : Math.min(plan.remakeUsd, input.approvedRemake),
   });
   try {
     for (const shot of plan.ready) {

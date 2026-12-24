@@ -1,5 +1,6 @@
 import "server-only";
 
+import { priceIn, type PriceUnit } from "@/lib/credits/price";
 import type { TakeWithAsset } from "@/lib/db/takes";
 import { filmShots } from "@/lib/film/film-shots";
 import { getFinish } from "@/lib/film/store";
@@ -19,6 +20,7 @@ export async function getReviewStatus(input: {
   episodeId: string;
   exportId: string;
   chosen: TakeWithAsset[];
+  unit: PriceUnit;
   only?: number[];
 }): Promise<ReviewStatus | null> {
   if (!(await reviewsReady())) return null;
@@ -37,7 +39,7 @@ export async function getReviewStatus(input: {
   const cut = finish?.plan.cut;
   return {
     exec: !review ? "none" : review.status === "waiting" ? "checking" : review.status,
-    execUsd: EXEC_NOTE_USD,
+    execCost: priceIn(input.unit, EXEC_NOTE_USD),
     musicCutDb: finish?.plan.musicCutDb ?? 0,
     edit: cut
       ? {

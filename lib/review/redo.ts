@@ -2,7 +2,8 @@ import "server-only";
 
 import { planEpisodeBatchGeneration } from "@/lib/ai/generation/episode-batch";
 import { queueTakes } from "@/lib/ai/generation/run";
-import { assertWithinLimits } from "@/lib/credits/limits";
+import { assertWithinLimits, getPriceUnit } from "@/lib/credits/limits";
+import { priceApproved, priceIn, type PriceUnit } from "@/lib/credits/price";
 import { assertSufficientCredits } from "@/lib/credits/meter";
 import { usdToCredits } from "@/lib/credits/pricing";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
@@ -23,6 +24,7 @@ export async function planRedo(input: {
   episodeId: string;
   notes: ReviewNote[];
   chosen: TakeWithAsset[];
+  unit: PriceUnit;
   /** Note numbers. Empty means every open note. */
   only?: number[];
 }) {
@@ -68,6 +70,7 @@ export async function planRedo(input: {
   const keepsMusic = keepsEdit && !newMusic && Boolean(before?.tracks.length);
   const finishUsd = (keepsEdit ? 0 : EDIT_USD) + (keepsMusic ? 0 : fullMusic);
   const usd = (batch?.totalUsd ?? 0) + ready.length * CHECK_USD + finishUsd + REVIEW_USD;
+  const credits = (batch?.totalEstimate ?? 0) + ready.length + usdToCredits(finishUsd + REVIEW_USD);
   const used = [...[...byScene.values()].flat(), ...edit, ...music];
   const view: RedoView = {
     numbers: used.map((note) => note.number).sort((a, b) => a - b),
@@ -79,7 +82,7 @@ export async function planRedo(input: {
       : music.some((note) => note.target === "louder")
         ? "louder"
         : null,
-    usd,
+    cost: priceIn(input.unit, usd, credits),
     problems,
   };
   return {
@@ -87,37 +90,39 @@ export async function planRedo(input: {
     ready,
     byScene,
     noteIds: used.map((note) => note.id),
-    credits: (batch?.totalEstimate ?? 0) + ready.length + usdToCredits(finishUsd + REVIEW_USD),
+    usd,
+    credits,
   };
 }
 
-/** Remake the shots, edit and music the notes are about. `approvedUsd` is the price the user saw. */
+/** Remake the shots, edit and music the notes are about. `approved` is the price the user saw, in their own unit. */
 export async function startRedo(input: {
   seriesId: string;
   episodeId: string;
   userId: string;
-  approvedUsd: number;
+  approved: number;
   only?: number[];
 }): Promise<RedoView> {
-  const [notes, chosen, last, film] = await Promise.all([
+  const [notes, chosen, last, film, unit] = await Promise.all([
     listNotes(input.episodeId),
     listChosenClips(input.episodeId),
     getLatestRun(input.episodeId),
     getLatestEpisodeExport(input.episodeId),
+    getPriceUnit(input.userId),
   ]);
   if (last?.status === "making" || last?.status === "joining" || film?.status === "pending") {
     throw new Error("This episode is still being made. Wait for it to finish, then redo it.");
   }
-  const plan = await planRedo({ ...input, notes, chosen });
+  const plan = await planRedo({ ...input, notes, chosen, unit });
   if (!plan) throw new Error("There are no open notes to redo.");
   if (plan.view.problems.length) throw new Error(plan.view.problems[0]);
-  if (!(plan.view.usd <= input.approvedUsd + 0.005)) {
+  if (!priceApproved(plan.view.cost, input.approved)) {
     throw new Error("The cost changed since you saw it. Check the new price and try again.");
   }
   await assertWithinLimits({
     userId: input.userId,
     episodeId: input.episodeId,
-    addUsd: plan.view.usd,
+    addUsd: plan.usd,
   });
   await assertSufficientCredits(input.userId, plan.credits);
 
@@ -133,7 +138,7 @@ export async function startRedo(input: {
     series_id: input.seriesId,
     user_id: input.userId,
     items,
-    estimate_usd: plan.view.usd,
+    estimate_usd: plan.usd,
     // Remakes were not part of the price, so a redo never makes a shot twice.
     remake_usd: 0,
   });

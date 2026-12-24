@@ -2,7 +2,8 @@ import "server-only";
 
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { formatUsd } from "@/lib/credits/format";
+import { getPriceUnit } from "@/lib/credits/limits";
+import { formatPrice } from "@/lib/credits/price";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import { listScenesByEpisode } from "@/lib/db/scenes";
@@ -25,7 +26,9 @@ export async function reviewTool(input: {
   await verifyEpisodeOwnership(input.episodeId);
   const film = await getLatestEpisodeExport(input.episodeId);
   if (film?.status !== "ready") return { error: "This episode has no finished version to redo yet." };
+  const unit = await getPriceUnit(input.userId);
   const review = await getReviewStatus({
+    unit,
     seriesId: input.seriesId,
     episodeId: input.episodeId,
     exportId: film.id,
@@ -57,19 +60,19 @@ export async function reviewTool(input: {
       edits_again: redo.edit,
       new_music: redo.music,
       music_volume: redo.volume,
-      price: formatUsd(redo.usd),
+      price: formatPrice(unit, redo.cost),
       problems: redo.problems,
     },
   };
   if (!input.start) return summary;
   if (!redo) return { error: "There are no open notes that ask for a change." };
-  if (!priceWasShown(input.lastReply, formatUsd(redo.usd))) {
+  if (!priceWasShown(input.lastReply, formatPrice(unit, redo.cost))) {
     return { ...summary, started: false, next: "Show the user this exact price, ask if you should go ahead, and stop." };
   }
-  await startRedo({ ...input, approvedUsd: redo.usd });
+  await startRedo({ ...input, approved: redo.cost });
   after(() => runVideoJobs({ budgetMs: 150_000 }));
   revalidatePath(`/series/${input.seriesId}/episodes/${input.episodeId}`);
-  return { started: true, note_numbers: redo.numbers, remakes_shots: redo.shots, price: formatUsd(redo.usd) };
+  return { started: true, note_numbers: redo.numbers, remakes_shots: redo.shots, price: formatPrice(unit, redo.cost) };
 }
 
 /** The co-pilot writes exact directions for a note, so the user never has to. Free. The user's own words stay. */

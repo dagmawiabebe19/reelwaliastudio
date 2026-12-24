@@ -1,11 +1,13 @@
 import { after, NextResponse } from "next/server";
 import { getActiveUserId } from "@/lib/auth/getUser";
-import { getMonthSpendUsd, getSpendLimits } from "@/lib/credits/limits";
+import { getPriceUnit } from "@/lib/credits/limits";
+import { priceIn } from "@/lib/credits/price";
 import { getAsset } from "@/lib/db/assets";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import { getEpisode } from "@/lib/db/episodes";
-import { listMissingPictures, picturesUsd } from "@/lib/episode-plan/pictures";
+import { picturesPrice } from "@/lib/episode-plan/picture-price";
+import { listMissingPictures } from "@/lib/episode-plan/pictures";
 import { getLatestRun } from "@/lib/episode-runs/store";
 import { planEpisodeRun } from "@/lib/episode-runs/start";
 import type { MakeStatus } from "@/lib/episode-runs/status";
@@ -35,14 +37,13 @@ export async function GET(
     const episode = await getEpisode(episodeId);
     if (!episode) return NextResponse.json({ error: "Episode not found." }, { status: 404 });
 
-    const [run, film, plan, pictures, chosen, limits, monthUsd] = await Promise.all([
+    const [run, film, plan, pictures, chosen, unit] = await Promise.all([
       getLatestRun(episodeId),
       getLatestEpisodeExport(episodeId),
       planEpisodeRun(episode.series_id, episodeId),
       listMissingPictures(episode.series_id, episodeId),
       listChosenClips(episodeId),
-      getSpendLimits(userId),
-      getMonthSpendUsd(userId),
+      getPriceUnit(userId),
     ]);
 
     // Before the migration there is nothing to show, and the page still works.
@@ -91,9 +92,10 @@ export async function GET(
 
     const review =
       film?.status === "ready"
-        ? await getReviewStatus({ seriesId: episode.series_id, episodeId, exportId: film.id, chosen })
+        ? await getReviewStatus({ seriesId: episode.series_id, episodeId, exportId: film.id, chosen, unit })
         : null;
 
+    const picturesCost = picturesPrice(pictures);
     const status: MakeStatus = {
       version: process.env.STUDIO_VERSION ?? "",
       review,
@@ -133,11 +135,12 @@ export async function GET(
       finished: plan.finished,
       running: plan.running.length,
       seconds: plan.seconds,
-      costUsd: plan.totalUsd,
-      remakeUsd: plan.remakeUsd,
+      cost: priceIn(unit, plan.totalUsd, plan.totalCredits),
+      remakeCost: unit === "usd" ? plan.remakeUsd : 0,
+      freeRemakes: unit === "credits" && plan.ready.length > 0,
       problems: plan.problems,
       pictures: {
-        costUsd: picturesUsd(pictures),
+        cost: priceIn(unit, picturesCost.usd, picturesCost.credits),
         items: pictures.map((need) => ({
           name: need.item.name,
           kind: need.kind,
@@ -145,7 +148,6 @@ export async function GET(
           failed: need.failed,
         })),
       },
-      month: { usedUsd: monthUsd, limitUsd: limits.perMonthUsd },
     };
     return NextResponse.json(status);
   } catch (error) {

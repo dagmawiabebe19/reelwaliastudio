@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import type { ArtState } from "@/lib/artwork/make";
 import { ART_USD, MAX_CAST, MAX_PLACES, TITLE_STYLES, type ArtKind, type TitleStyle } from "@/lib/artwork/rules";
-import { formatUsd } from "@/lib/credits/format";
+import { usePrice } from "@/components/credits/PriceProvider";
+import { usdToCredits } from "@/lib/credits/pricing";
 import type { IngredientCardData } from "@/lib/production/types";
 
 const SHAPE: Record<ArtKind, string> = { poster: "aspect-[2/3] w-full max-w-60", banner: "aspect-video w-full" };
@@ -30,6 +31,7 @@ export function ArtworkPanel({
   pictures: IngredientCardData[];
 }) {
   const router = useRouter();
+  const { fromUsd } = usePrice();
   const people = pictures.filter((item) => item.kind === "character" && item.assetUrl);
   const places = pictures.filter((item) => item.kind === "location" && item.assetUrl);
   const [chosen, setChosen] = useState<string[]>(() => [
@@ -244,14 +246,14 @@ export function ArtworkPanel({
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" disabled={busy || !art || !chosen.length} onClick={() => run(["poster", "banner"])}>
-          {art?.poster ? "Make both again" : "Make poster and banner"} · up to {formatUsd(ART_USD * 2)}
+          {art?.poster ? "Make both again" : "Make poster and banner"} · up to {fromUsd(ART_USD * 2, usdToCredits(ART_USD) * 2)}
         </Button>
         <button type="button" className={BUTTON} disabled={busy || !art || !chosen.length} onClick={() => run(["poster"])}>
-          Only the poster · up to {formatUsd(ART_USD)}
+          Only the poster · up to {fromUsd(ART_USD)}
         </button>
         {art?.poster ? (
           <button type="button" className={BUTTON} disabled={busy} onClick={() => run(["banner"])}>
-            Only the banner · up to {formatUsd(ART_USD)}
+            Only the banner · up to {fromUsd(ART_USD)}
           </button>
         ) : null}
       </div>

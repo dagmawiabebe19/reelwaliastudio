@@ -17,7 +17,7 @@ import {
   resolveVideoResolution,
   type VideoModelOption,
 } from "@/lib/ai/video/catalog";
-import { formatUsd } from "@/lib/credits/format";
+import { usePrice } from "@/components/credits/PriceProvider";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
 import {
   SEEDANCE_AUDIO_MODE_OPTIONS,
@@ -138,6 +138,7 @@ export function GenerationPanel({
     [audioModeOverride, segmentAudioMode],
   );
 
+  const { fromUsd } = usePrice();
   const resolution = resolveVideoResolution(model, quality);
   const priced = { modelId: model.id, resolution, durationSeconds: duration };
   const estimatedCost = estimateVideoCredits(priced) * takeCount;
@@ -335,7 +336,7 @@ export function GenerationPanel({
         disabled={pending || !canGenerate}
         className="w-full"
       >
-        {pending ? "Working…" : `Make only this clip · about ${formatUsd(estimatedUsd)}`}
+        {pending ? "Working…" : `Make only this clip · about ${fromUsd(estimatedUsd, estimatedCost)}`}
       </Button>
 
       <div className="text-center" aria-live="polite">

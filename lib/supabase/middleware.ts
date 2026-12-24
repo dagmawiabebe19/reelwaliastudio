@@ -7,6 +7,7 @@ const MACHINE_ROUTES = new Set([
   "/api/cron/video-jobs",
   "/api/cron/film",
   "/api/webhooks/fal",
+  "/api/webhooks/stripe",
 ]);
 
 export async function updateSession(request: NextRequest) {

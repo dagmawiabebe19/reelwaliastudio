@@ -27,7 +27,7 @@ import {
   type TakeJobParams,
 } from "@/lib/ai/video/providers/types";
 import { estimateVideoCredits } from "@/lib/credits/pricing";
-import { creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
+import { chargedUsd, creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
 import {
   applyReview,
   finishPrompt,
@@ -41,6 +41,11 @@ import {
   storyProblems,
 } from "@/lib/episode-plan/plan";
 import { cleanShowTitle, isHiddenShow, toBible } from "@/lib/episode-plan/series";
+import Stripe from "stripe";
+import { handleStripeEvent, type PurchaseStore } from "@/lib/billing/webhook";
+import { CREDIT_PACKS } from "@/lib/credits/packs";
+import { formatPrice, priceApproved, priceIn } from "@/lib/credits/price";
+import { picturesPrice } from "@/lib/episode-plan/picture-price";
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
@@ -468,7 +473,7 @@ test("prices and limits", () => {
   assert.throws(() => estimateVideoUsd({ modelId: "nope", resolution: "720p", durationSeconds: 5 }));
   assert.equal(
     estimateVideoCredits({ modelId: "happywan", resolution: "720p", durationSeconds: 5 }),
-    10,
+    8,
   );
   assert.equal(resolveSceneVideoModel(null).id, "happywan");
   assert.equal(clampVideoDuration(getVideoModel("happywan")!, 60), 45);
@@ -571,7 +576,17 @@ test("spending counts charges and holds, not refunds, and limits stop work", () 
     row("refund", 100, "b"),
     row("reservation", -50, "c"),
   ]);
-  assert.equal(spent, creditsToUsd(250));
+  // Holds from before the price change were sold at 2x.
+  assert.equal(spent, creditsToUsd(250, 2));
+  const now = { type: "reservation", amount: -160, reservation_id: "d", metadata: { markup: 1.6 } };
+  assert.equal(ledgerSpendUsd([now]), 10);
+  assert.equal(ledgerSpendUsd([now, row("commit", -80, "d")]), 5);
+  // Held last month, charged this month.
+  assert.equal(ledgerSpendUsd([row("commit", -160, "e")]), 10);
+  const day = { created_at: "2026-12-24T00:00:00Z" };
+  const ledger = [{ ...now, ...day }, { ...row("commit", -160, "d"), ...day }, { ...row("reservation", -200, "a"), ...day }, { ...row("commit", -200, "a"), created_at: "2026-01-01T00:00:00Z" }];
+  assert.equal(chargedUsd(ledger), 20);
+  assert.equal(chargedUsd(ledger, Date.parse("2026-12-01T00:00:00Z")), 10);
   const limits = { perEpisodeUsd: 12, perMonthUsd: 100 };
   assert.equal(limitProblem({ addUsd: 6, monthUsd: 94, episodeUsd: 6, limits }), null);
   assert.match(limitProblem({ addUsd: 7, monthUsd: 0, episodeUsd: 6, limits })!, /\$12\.00 limit/);
@@ -619,19 +634,18 @@ test("the picture model gets the whole look of a person", () => {
 test("the episode page shows one next step", () => {
   const base: MakeStatus = {
     version: "",
-    run: null, joining: false, finishing: null, remakeUsd: 0,
+    run: null, joining: false, finishing: null, remakeCost: 0, freeRemakes: false,
     checks: { checking: 0, done: 0, remaking: [], notes: [] }, joinError: null, film: null, review: null, shots: 2, finished: 0, running: 0,
-    seconds: 20, costUsd: 2, problems: [], pictures: { costUsd: 0, items: [] },
-    month: { usedUsd: 0, limitUsd: 100 },
+    seconds: 20, cost: 2, problems: [], pictures: { cost: 0, items: [] },
   };
   const film = { id: "f", watchUrl: "", downloadUrl: "", outdated: false, note: null };
   const picture = { name: "Al", kind: "person" as const, busy: false, failed: null };
   assert.equal(nextStep({ ...base, shots: 0 }), "empty");
-  assert.equal(nextStep({ ...base, pictures: { costUsd: 1, items: [picture] } }), "pictures");
+  assert.equal(nextStep({ ...base, pictures: { cost: 1, items: [picture] } }), "pictures");
   assert.equal(nextStep(base), "make");
   assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
   assert.equal(nextStep({ ...base, finished: 2, film }), "done");
-  const review = { exec: "checking" as const, execUsd: 0.25, musicCutDb: 0, edit: null, notes: [], redo: null };
+  const review = { exec: "checking" as const, execCost: 0.25, musicCutDb: 0, edit: null, notes: [], redo: null };
   assert.equal(nextStep({ ...base, finished: 2, film, review }), "noting");
   assert.equal(nextStep({ ...base, finished: 2, film, review: { ...review, exec: "done" } }), "done");
   assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
@@ -1032,6 +1046,8 @@ test("the co-pilot can only redo at a price the user has seen", () => {
   assert.equal(priceWasShown("This costs $3.21. Shall I?", "$3.21"), true);
   assert.equal(priceWasShown("This costs $3.215", "$3.21"), false);
   assert.equal(priceWasShown(null, "$3.21"), false);
+  assert.equal(priceWasShown("That is 1,120 credits.", "120 credits"), false);
+  assert.equal(priceWasShown("That is 120 credits.", "120 credits"), true);
 });
 
 test("a redo that fails keeps the old clip", () => {
@@ -1112,4 +1128,73 @@ test("a poster is charged at its real price", () => {
   const usd = artUsd({ output_tokens: 5500, input_tokens_details: { image_tokens: 5000, text_tokens: 1000 } });
   assert.ok(Math.abs(usd - 0.21) < 1e-9);
   assert.equal(artUsd(undefined), ART_USD);
+});
+
+test("customers see credits, admins see dollars, and both approvals hold", () => {
+  assert.equal(formatPrice("usd", priceIn("usd", 1.5)), "$1.50");
+  assert.equal(formatPrice("credits", priceIn("credits", 1.5)), "24 credits");
+  assert.equal(formatPrice("credits", priceIn("credits", 0.01)), "1 credit");
+  // Several pieces of work each round up, so the exact charge wins over the converted total.
+  assert.equal(priceIn("credits", 1.5, 27), 27);
+  assert.equal(priceApproved(27, 27), true);
+  assert.equal(priceApproved(28, 27), false);
+  assert.equal(priceApproved(1, NaN), false);
+  const limits = { perEpisodeUsd: 50, perMonthUsd: 500 };
+  const problem = limitProblem({ addUsd: 10, monthUsd: 0, episodeUsd: 45, limits, unit: "credits" })!;
+  assert.match(problem, /800 credits limit.*720 credits used, 160 credits more/);
+  assert.doesNotMatch(problem, /\$/);
+  assert.doesNotMatch(writingPrice(180_000, "credits") + writingPrice(0, "credits"), /\$|cents/);
+  const person = { busy: false, main: 1 as const, angles: 5 };
+  const pictures = picturesPrice([person, { ...person, busy: true }]);
+  assert.ok(pictures.credits >= pictures.usd * 16 && pictures.credits < pictures.usd * 16 + 2);
+  // Every pack sells credits for more than the work they buy, after Stripe's 2.9% + $0.30.
+  for (const pack of CREDIT_PACKS) assert.ok(pack.cents * 0.971 - 30 > creditsToUsd(pack.credits) * 100, pack.id);
+});
+
+test("Stripe messages add credits once and ignore everything that isn't a paid order of ours", async () => {
+  const calls: unknown[] = [];
+  let known = true;
+  const store: PurchaseStore = {
+    record: async (input) => (calls.push(input), calls.length === 1),
+    settle: async (id, change) => (calls.push([id, change]), known),
+    isOurs: async (charge) => charge === "ch_ours",
+  };
+  const send = (type: string, object: unknown) => handleStripeEvent({ type, data: { object } } as Stripe.Event, "app", store);
+  const order = {
+    id: "cs_1", payment_status: "paid", payment_intent: "pi_1", client_reference_id: "user", currency: "usd",
+    amount_subtotal: 10_000, amount_total: 10_800, livemode: false, metadata: { app: "app", credits: "1000", cents: "10000" },
+  };
+  assert.equal(await send("checkout.session.completed", { ...order, payment_status: "unpaid" }), "not paid yet");
+  assert.equal(await send("checkout.session.completed", { ...order, metadata: {} }), "not ours");
+  await assert.rejects(send("checkout.session.completed", { ...order, amount_subtotal: 100 }));
+  await assert.rejects(send("checkout.session.completed", { ...order, currency: "jpy" }));
+  assert.equal(calls.length, 0);
+  assert.equal(await send("checkout.session.completed", order), "credits added");
+  assert.deepEqual(calls[0], { userId: "user", sessionId: "cs_1", paymentIntent: "pi_1", credits: 1000, amountCents: 10_800, livemode: false });
+  assert.equal(await send("checkout.session.async_payment_succeeded", order), "already added");
+
+  await send("charge.refunded", { id: "ch_ours", payment_intent: "pi_1", amount_refunded: 500 });
+  assert.deepEqual(calls.at(-1), ["pi_1", { refundedCents: 500 }]);
+  for (const [status, disputed] of [["needs_response", true], ["lost", true], ["won", false], ["warning_needs_response", false]] as const) {
+    await send("charge.dispute.closed", { charge: "ch_ours", payment_intent: "pi_1", status });
+    assert.deepEqual(calls.at(-1), ["pi_1", { disputed }]);
+  }
+  known = false;
+  assert.equal(await send("charge.refunded", { id: "ch_other", payment_intent: "pi_9", amount_refunded: 5 }), "not ours");
+  await assert.rejects(send("charge.refunded", { id: "ch_ours", payment_intent: "pi_9", amount_refunded: 5 }));
+  assert.equal(await send("customer.created", {}), "ignored");
+});
+
+test("the Stripe address refuses a message without Stripe's signature", async () => {
+  process.env.STRIPE_SECRET_KEY = "sk_test_fake";
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_fake";
+  const { POST } = await import("@/app/api/webhooks/stripe/route");
+  const body = JSON.stringify({ id: "evt_1", object: "event", type: "customer.created", data: { object: {} } });
+  const post = (signature: string) =>
+    POST(new Request("https://studio.test/api/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": signature } }));
+  assert.equal((await post("t=1,v1=bad")).status, 400);
+  const good = new Stripe("sk_test_fake").webhooks.generateTestHeaderString({ payload: body, secret: "whsec_fake" });
+  assert.equal((await post(good)).status, 200);
+  delete process.env.STRIPE_SECRET_KEY;
+  assert.equal((await post(good)).status, 503);
 });

@@ -7,6 +7,7 @@ import { ICON_MD, ICON_STROKE } from "@/components/ui/icon";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { StudioNavProvider } from "@/components/sidebar/studio-nav-context";
 import { CopilotShellHost } from "@/components/copilot/CopilotShellHost";
+import { PriceProvider } from "@/components/credits/PriceProvider";
 import { CopilotWorkspaceProvider } from "@/components/copilot/CopilotWorkspaceProvider";
 import type { CreditBalance } from "@/lib/credits/types";
 
@@ -20,7 +21,15 @@ interface ShellLayoutProps {
   pendingApprovalsCount?: number;
 }
 
-export function ShellLayout({
+export function ShellLayout(props: ShellLayoutProps) {
+  return (
+    <PriceProvider unit={props.isAdmin ? "usd" : "credits"}>
+      <Shell {...props} />
+    </PriceProvider>
+  );
+}
+
+function Shell({
   children,
   userEmail,
   creditBalance,

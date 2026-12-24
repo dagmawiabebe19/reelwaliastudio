@@ -6,7 +6,7 @@ import { Check, Loader2, Trash2 } from "lucide-react";
 import { approvePlanAction, reviewPlanAction, writePlanAction } from "@/app/(app)/new/actions";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
-import { formatUsd } from "@/lib/credits/format";
+import { usePrice } from "@/components/credits/PriceProvider";
 import {
   clearDraft,
   EMPTY_DRAFT,
@@ -62,6 +62,7 @@ export function NewStory({
 }) {
   const router = useRouter();
   const showId = show?.id ?? null;
+  const { unit, fromUsd } = usePrice();
   const [draft, setDraft] = useState<Draft>(initialDraft ?? { ...EMPTY_DRAFT, source: idea });
   const [busy, setBusy] = useState<"writing" | "checking" | "saving" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +220,7 @@ export function NewStory({
           <Button type="submit" disabled={!canWrite(draft)}>
             {show ? "Write this episode" : "Build my series"}
           </Button>
-          <p className="text-sm text-muted">{writingPrice(show ? show.scriptChars : (draft.script?.text.length ?? 0))}</p>
+          <p className="text-sm text-muted">{writingPrice(show ? show.scriptChars : (draft.script?.text.length ?? 0), unit)}</p>
         </div>
       </form>
     );
@@ -415,12 +416,12 @@ export function NewStory({
       {problem}
       <footer className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-elevated p-4 pr-20 shadow-lg">
         <div className="text-sm">
-          <p className="font-semibold text-foreground">Episode total: about {formatUsd(cost.total)}</p>
+          <p className="font-semibold text-foreground">Episode total: about {fromUsd(cost.total)}</p>
           <p className="text-muted">
             {cost.pictureCount
-              ? `Now: ${formatUsd(cost.pictures)} for ${cost.pictureCount} pictures. `
+              ? `Now: ${fromUsd(cost.pictures)} for ${cost.pictureCount} pictures. `
               : "Now: free, the cast and places already exist. "}
-            Clips, music and checks ({formatUsd(cost.video + cost.finish)}) need your OK on the next page.
+            Clips, music and checks ({fromUsd(cost.video + cost.finish)}) need your OK on the next page.
           </p>
         </div>
         <div className="flex gap-2">
@@ -485,6 +486,7 @@ function StorySummary({
   fixes: string[] | null;
   onCheck: () => void;
 }) {
+  const { unit } = usePrice();
   const { hook, cliffhanger, kept, changed } = plan.adaptation;
   const lists = [
     { title: "Kept from your idea", items: kept },
@@ -532,7 +534,7 @@ function StorySummary({
           <button type="button" className="focus-ring rounded text-foreground underline" onClick={onCheck}>
             Run it
           </button>{" "}
-          (usually 10 to 25 cents)
+          {unit === "usd" ? "(usually 10 to 25 cents)" : "(usually 2 to 4 credits)"}
         </p>
       ) : null}
     </section>

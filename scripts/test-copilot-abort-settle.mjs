@@ -4,7 +4,7 @@
  */
 
 const CREDITS_PER_DOLLAR = 10;
-const MARKUP = 2.0;
+const MARKUP = 1.6;
 
 const OPUS_RATES = {
   inputUsdPerMtok: 5,
@@ -14,7 +14,7 @@ const OPUS_RATES = {
 };
 
 function usdToCredits(usd) {
-  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR);
+  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR - 1e-9);
 }
 
 function copilotTurnCreditsFromUsage(modelId, usage) {

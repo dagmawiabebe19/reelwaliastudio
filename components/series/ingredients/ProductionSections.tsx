@@ -1,5 +1,7 @@
 "use client";
 
+import { PriceFromUsd } from "@/components/credits/PriceProvider";
+import { OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin, Mic } from "lucide-react";
@@ -104,7 +106,7 @@ export function LocationsSection({ seriesId, locations }: LocationsSectionProps)
             disabled={pending}
             className="studio-btn studio-btn-secondary justify-self-start"
           >
-            Make picture · about $0.17
+            Make picture · about <PriceFromUsd usd={OPENAI_IMAGE_BASE_USD_PER_IMAGE} />
           </button>
         </form>
         </Fold>

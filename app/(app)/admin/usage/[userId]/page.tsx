@@ -39,7 +39,7 @@ export default async function AdminUsageAccountPage({ params }: PageProps) {
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-foreground">Ledger history</h2>
-        <LedgerTable entries={ledger} />
+        <LedgerTable entries={ledger} admin />
       </section>
     </div>
   );

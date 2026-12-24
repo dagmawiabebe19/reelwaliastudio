@@ -115,13 +115,13 @@ export async function runExecNoteAction(episodeId: string) {
 }
 
 /** Remake what the open notes ask for, at the price shown. */
-export async function redoFromNotesAction(input: { episodeId: string; approvedUsd: number }) {
+export async function redoFromNotesAction(input: { episodeId: string; approved: number }) {
   try {
     const { userId, seriesId } = await open(input.episodeId, "redo-notes", 6);
-    if (!Number.isFinite(input.approvedUsd) || input.approvedUsd < 0) {
+    if (!Number.isFinite(input.approved) || input.approved < 0) {
       return { error: "Check the price and try again." };
     }
-    await startRedo({ episodeId: input.episodeId, approvedUsd: input.approvedUsd, seriesId, userId });
+    await startRedo({ episodeId: input.episodeId, approved: input.approved, seriesId, userId });
     after(() => runVideoJobs({ budgetMs: 150_000 }));
     revalidatePath(`/series/${seriesId}/episodes/${input.episodeId}`);
     return { success: true as const };

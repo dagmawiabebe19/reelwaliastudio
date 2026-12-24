@@ -16,19 +16,21 @@ export type MakeStatus = {
   running: number;
   seconds: number;
   /** Clips, edit, music, room sound and quality checks. */
-  costUsd: number;
+  /** Prices here are in the viewer's unit: dollars for admins, credits for customers. */
+  cost: number;
   /** Only spent if a clip fails its quality check. */
-  remakeUsd: number;
+  remakeCost: number;
+  /** Customers never pay for a clip our own check turned down. */
+  freeRemakes: boolean;
   /** Quality checks for the clips in use. */
   checks: { checking: number; done: number; remaking: string[]; notes: Array<{ title: string; problems: string[] }> };
   /** Timecoded notes on the newest film. Null before there is one, or before the database update. */
   review: ReviewStatus | null;
   problems: Array<{ title: string; reason: string }>;
   pictures: {
-    costUsd: number;
+    cost: number;
     items: Array<{ name: string; kind: "person" | "place"; busy: boolean; failed: string | null }>;
   };
-  month: { usedUsd: number; limitUsd: number };
 };
 
 export type NextStep =

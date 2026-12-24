@@ -8,13 +8,13 @@ import { parseUuid } from "@/lib/validation/uuid";
 export async function exportEpisodeFilmAction(
   episodeId: string,
   seriesId: string,
-  approvedUsd: number,
+  approved: number,
 ) {
   try {
     parseUuid(episodeId, "episodeId");
     parseUuid(seriesId, "seriesId");
     await verifyEpisodeOwnership(episodeId);
-    const exportId = await queueEpisodeFilmExport(episodeId, seriesId, approvedUsd);
+    const exportId = await queueEpisodeFilmExport(episodeId, approved);
     revalidatePath(`/series/${seriesId}/episodes/${episodeId}`);
     return { exportId, status: "pending" as const };
   } catch (error) {

@@ -4,12 +4,15 @@
  *
  * Dollar → credit derivation:
  *   credits = ceil(provider_usd * MARKUP * CREDITS_PER_DOLLAR)
+ *
+ * Changing MARKUP is safe: every hold saves the markup it was made with (see spend-math.ts).
  */
 
 import { estimateVideoUsd } from "@/lib/ai/video/catalog";
 
 export const CREDITS_PER_DOLLAR = 10;
-export const MARKUP = 2.0;
+/** $150 of provider cost is sold for 2,400 credits, about $240. */
+export const MARKUP = 1.6;
 
 /** gpt-image-2, "high" quality, 1024x1536 (OpenAI image generation guide, Dec 2026). */
 export const OPENAI_IMAGE_BASE_USD_PER_IMAGE = 0.165;
@@ -97,7 +100,8 @@ export type AnthropicUsageLike = {
 };
 
 export function usdToCredits(usd: number): number {
-  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR);
+  // Without the tiny slack, 1.5 * 1.6 * 10 comes out just above 24 and charges 25.
+  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR - 1e-9);
 }
 
 export function getAnthropicModelPricing(modelId: string): AnthropicModelPricing {

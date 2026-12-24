@@ -52,35 +52,38 @@ async function look(input: {
 }) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return null;
+  const ask = async () => {
+    const response = await new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 }).messages.create({
+      model: MODEL,
+      max_tokens: 500,
+      system: SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...input.references.flatMap(({ label, data }) => [
+              { type: "text" as const, text: `Reference: ${label}` },
+              picture(data),
+            ]),
+            { type: "text" as const, text: "Frames from the clip, in order:" },
+            ...input.frames.map(picture),
+            { type: "text" as const, text: `The shot:\n<shot>\n${input.params.prompt.slice(0, 4000)}\n</shot>` },
+          ],
+        },
+      ],
+    });
+    return {
+      result: response.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
+      actualCredits: Math.max(1, copilotTurnCreditsFromUsage(MODEL, response.usage)),
+    };
+  };
+  // A free remake gets a free check.
+  if (input.params.free) return readReview((await ask()).result);
   const answer = await withCredits(
     input.userId,
     usdToCredits(CHECK_USD * 1.5),
     `clip-check:${input.takeId}`,
-    async () => {
-      const response = await new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 }).messages.create({
-        model: MODEL,
-        max_tokens: 500,
-        system: SYSTEM,
-        messages: [
-          {
-            role: "user",
-            content: [
-              ...input.references.flatMap(({ label, data }) => [
-                { type: "text" as const, text: `Reference: ${label}` },
-                picture(data),
-              ]),
-              { type: "text" as const, text: "Frames from the clip, in order:" },
-              ...input.frames.map(picture),
-              { type: "text" as const, text: `The shot:\n<shot>\n${input.params.prompt.slice(0, 4000)}\n</shot>` },
-            ],
-          },
-        ],
-      });
-      return {
-        result: response.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
-        actualCredits: Math.max(1, copilotTurnCreditsFromUsage(MODEL, response.usage)),
-      };
-    },
+    ask,
     undefined,
     { db: createAdminClient() },
   );

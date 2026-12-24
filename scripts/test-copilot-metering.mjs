@@ -4,7 +4,7 @@
  */
 
 const CREDITS_PER_DOLLAR = 10;
-const MARKUP = 2.0;
+const MARKUP = 1.6;
 
 const ANTHROPIC_MODEL_PRICING = {
   "claude-opus-4-8": {
@@ -28,7 +28,7 @@ const ANTHROPIC_MODEL_PRICING = {
 };
 
 function usdToCredits(usd) {
-  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR);
+  return Math.ceil(usd * MARKUP * CREDITS_PER_DOLLAR - 1e-9);
 }
 
 function getRates(modelId) {

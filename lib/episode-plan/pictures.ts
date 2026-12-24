@@ -2,7 +2,6 @@ import "server-only";
 
 import { executeIngredientImageGeneration } from "@/lib/ai/generation/ingredient-generation";
 import { executeSheetGeneration } from "@/lib/ai/generation/sheet-generation";
-import { ANGLE_IMAGE_USD, OPENAI_IMAGE_BASE_USD_PER_IMAGE } from "@/lib/credits/pricing";
 import {
   createCharacterSheet,
   listCharacterSheetsByCharacter,
@@ -11,7 +10,7 @@ import {
 import { listIngredientsBySeries } from "@/lib/db/ingredients";
 import { listScenesByEpisode } from "@/lib/db/scenes";
 import { getSeries } from "@/lib/db/series";
-import { CHEAP_ANGLE_PEOPLE, splitVoice } from "@/lib/episode-plan/plan";
+import { splitVoice } from "@/lib/episode-plan/plan";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
 import { mentionsName } from "@/lib/production/name-match";
 import { LOCATION_ESTABLISHING_PREFIX, SHEET_ANGLES } from "@/lib/production/prompts";
@@ -88,18 +87,6 @@ export async function listMissingPictures(seriesId: string, episodeId: string): 
     }
   }
   return needs;
-}
-
-export function picturesUsd(needs: Need[]): number {
-  let cheap = CHEAP_ANGLE_PEOPLE * SHEET_ANGLES.length;
-  let usd = 0;
-  for (const need of needs) {
-    if (need.busy) continue;
-    const angles = Math.min(need.angles, cheap);
-    cheap -= angles;
-    usd += (need.main + need.angles - angles) * OPENAI_IMAGE_BASE_USD_PER_IMAGE + angles * ANGLE_IMAGE_USD;
-  }
-  return usd;
 }
 
 /** Only one server run may work on an item. The loser simply leaves it alone. */

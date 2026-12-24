@@ -6,10 +6,12 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { canWrite, StoryFields } from "@/components/new/StoryFields";
 import { askToStart, EMPTY_DRAFT, readDraft, saveDraft } from "@/lib/episode-plan/draft";
+import { usePrice } from "@/components/credits/PriceProvider";
 import { writingPrice } from "@/lib/episode-plan/screenplay";
 
 /** The main thing on Home: an idea goes in, and the next page builds the series. */
 export function IdeaBox() {
+  const { unit } = usePrice();
   const router = useRouter();
   const [story, setStory] = useState({
     showTitle: EMPTY_DRAFT.showTitle,
@@ -53,7 +55,7 @@ export function IdeaBox() {
           <Button type="submit" disabled={!canWrite(story)}>
             Build my series
           </Button>
-          <p className="text-sm text-muted">{writingPrice(story.script?.text.length ?? 0)}</p>
+          <p className="text-sm text-muted">{writingPrice(story.script?.text.length ?? 0, unit)}</p>
         </div>
       </form>
       {unfinished ? (

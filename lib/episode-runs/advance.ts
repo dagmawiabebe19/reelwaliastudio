@@ -2,7 +2,7 @@ import "server-only";
 
 import type { TakeJobParams } from "@/lib/ai/video/providers/types";
 import { reserveCreditsChecked } from "@/lib/credits/meter";
-import { assertWithinLimits } from "@/lib/credits/limits";
+import { assertWithinLimits, getPriceUnit } from "@/lib/credits/limits";
 import { releaseReservation } from "@/lib/credits/mutations";
 import {
   attentionMessage,
@@ -47,12 +47,17 @@ async function makeAgain(run: EpisodeRun, item: RunItem, fix?: string): Promise<
   const old = await findVideoJob("take_id", item.takeId!);
   if (!old) throw new Error("The first try could not be found.");
   const saved = old.params as TakeJobParams;
-  const params = fix ? { ...saved, prompt: `${saved.prompt}\n\nImportant: ${fix}` } : saved;
-  await assertWithinLimits({
-    userId: run.user_id,
-    episodeId: run.episode_id,
-    addUsd: Number(old.estimate_usd),
-  });
+  // Our own check turned the first clip down, so a customer doesn't pay for the second.
+  const free = fix !== undefined && (await getPriceUnit(run.user_id)) === "credits";
+  const params: TakeJobParams = { ...saved, free };
+  if (fix) params.prompt = `${saved.prompt}\n\nImportant: ${fix}`;
+  if (!free) {
+    await assertWithinLimits({
+      userId: run.user_id,
+      episodeId: run.episode_id,
+      addUsd: Number(old.estimate_usd),
+    });
+  }
   const { data: last } = await db
     .from("takes")
     .select("take_number")
@@ -90,12 +95,14 @@ async function makeAgain(run: EpisodeRun, item: RunItem, fix?: string): Promise<
       estimate_usd: old.estimate_usd,
     });
     jobId = job.id;
-    reservationId = await reserveCreditsChecked(
-      run.user_id,
-      old.estimate_credits,
-      takeCreditReference(takeId),
-      { model: old.model, retry: true },
-    );
+    if (!free) {
+      reservationId = await reserveCreditsChecked(
+        run.user_id,
+        old.estimate_credits,
+        takeCreditReference(takeId),
+        { model: old.model, retry: true },
+      );
+    }
     const queued = await videoJobStore.transition(job.id, "reserving", {
       state: "queued",
       reservation_id: reservationId,
@@ -160,7 +167,7 @@ async function reviewItem(
   Object.assign(item, { remade: true, retried: true, remadeUsd: clipUsd, fallbackTakeId: first });
   await updateRun(run.id, { items });
   try {
-    item.takeId = await makeAgain(run, item, check?.fix || check?.problems.join(" "));
+    item.takeId = await makeAgain(run, item, check?.fix || check?.problems.join(" ") || "");
     await updateRun(run.id, { items });
     return true;
   } catch (error) {

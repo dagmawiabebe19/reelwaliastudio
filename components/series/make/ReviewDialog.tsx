@@ -10,7 +10,7 @@ import {
 } from "@/app/(app)/series/[id]/episodes/[episodeId]/review-actions";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
-import { formatUsd } from "@/lib/credits/format";
+import { usePrice } from "@/components/credits/PriceProvider";
 import { timecode, type NoteTarget, type NoteTopic, type NoteView, type ReviewStatus } from "@/lib/review/rules";
 
 const TARGETS: Array<{ value: NoteTarget; label: string }> = [
@@ -62,6 +62,7 @@ export function ReviewDialog({
   onAskCopilot: () => void;
   onClose: () => void;
 }) {
+  const { show } = usePrice();
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   // Links are renewed while the page is open. Keep the first so playback isn't interrupted.
@@ -234,12 +235,12 @@ export function ReviewDialog({
                     type="button"
                     disabled={busy || redo.problems.length > 0}
                     onClick={() =>
-                      void run(() => redoFromNotesAction({ episodeId, approvedUsd: redo.usd })).then((ok) => {
+                      void run(() => redoFromNotesAction({ episodeId, approved: redo.cost })).then((ok) => {
                         if (ok) dialog.current?.close();
                       })
                     }
                   >
-                    Redo from notes · {formatUsd(redo.usd)}
+                    Redo from notes · {show(redo.cost)}
                   </Button>
                   <Button
                     type="button"
@@ -278,6 +279,7 @@ function redoText(redo: NonNullable<ReviewStatus["redo"]>): string {
 }
 
 function ExecLine({ review, busy, onRun }: { review: ReviewStatus; busy: boolean; onRun: () => void }) {
+  const { show } = usePrice();
   const found = review.notes.filter((note) => note.author === "exec" && note.status === "open").length;
   if (review.exec === "checking") {
     return (
@@ -301,7 +303,7 @@ function ExecLine({ review, busy, onRun }: { review: ReviewStatus; busy: boolean
     <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
       <span>{review.exec === "none" ? "Exec note hasn't checked this version." : "Exec note stopped before it finished. You can run it again."}</span>
       <Button type="button" variant="secondary" disabled={busy} onClick={onRun}>
-        Run Exec note · {formatUsd(review.execUsd)}
+        Run Exec note · {show(review.execCost)}
       </Button>
     </div>
   );

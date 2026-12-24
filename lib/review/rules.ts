@@ -225,7 +225,8 @@ export function nextMusicDb(before: number, notes: Array<Pick<ReviewNote, "targe
 export function priceWasShown(lastReply: string | null | undefined, price: string): boolean {
   if (!lastReply) return false;
   const at = lastReply.indexOf(price);
-  return at >= 0 && !/[\d]/.test(lastReply[at + price.length] ?? "");
+  // "20 credits" inside "120 credits" is another price.
+  return at >= 0 && !/\d/.test(lastReply[at + price.length] ?? "") && !/[\d,.]/.test(lastReply[at - 1] ?? "");
 }
 
 export type NoteView = {
@@ -251,13 +252,15 @@ export type RedoView = {
   music: boolean;
   /** Same music, mixed again at another volume. */
   volume: "quieter" | "louder" | null;
-  usd: number;
+  /** In the viewer's unit. */
+  cost: number;
   problems: string[];
 };
 
 export type ReviewStatus = {
   exec: "none" | "checking" | "done" | "skipped";
-  execUsd: number;
+  /** In the viewer's unit. */
+  execCost: number;
   /** How far the music was turned down by itself to keep the voices clear. */
   musicCutDb: number;
   /** What the editor did. Null when the clips were simply joined. */
