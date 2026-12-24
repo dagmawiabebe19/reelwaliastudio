@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { requireUser } from "@/lib/auth/getUser";
 import { isAdmin } from "@/lib/auth/isAdmin";
 import { getBalance, getLedgerHistory } from "@/lib/credits";
+import { LegalLinks } from "@/components/legal/LegalLinks";
 import { BuyCredits } from "@/components/credits/BuyCredits";
 import { isTestMode, purchasesReady } from "@/lib/billing/stripe";
 import { formatPrice, type PriceUnit } from "@/lib/credits/price";
@@ -94,6 +95,7 @@ export default async function CreditsPage({ searchParams }: { searchParams: Prom
           Usage by account
         </Link>
       ) : null}
+      <LegalLinks />
     </div>
   );
 }

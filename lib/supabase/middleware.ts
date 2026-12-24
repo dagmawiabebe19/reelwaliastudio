@@ -1,4 +1,5 @@
 import { isDevAuthBypassActive } from "@/lib/auth/bypass";
+import { isLegalPath } from "@/lib/legal/paths";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -12,7 +13,7 @@ const MACHINE_ROUTES = new Set([
 
 export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (MACHINE_ROUTES.has(pathname)) return NextResponse.next({ request });
+  if (MACHINE_ROUTES.has(pathname) || isLegalPath(pathname)) return NextResponse.next({ request });
 
   const isAuthRoute =
     pathname.startsWith("/login") || pathname.startsWith("/auth");

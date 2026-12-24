@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { buyCreditsAction } from "@/app/(app)/credits/buy-action";
 import { formatCredits } from "@/lib/credits/format";
@@ -28,6 +29,17 @@ export function BuyCredits({ testMode }: { testMode: boolean }) {
         {testMode
           ? "Test mode: use Stripe's test card. No real money moves."
           : "One payment, no subscription. Credits don't expire. You pay on Stripe's secure page."}
+      </p>
+      <p className="text-sm text-muted">
+        By buying, you agree to the{" "}
+        <Link href="/terms" className="underline hover:text-foreground">
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/refunds" className="underline hover:text-foreground">
+          Refund Policy
+        </Link>
+        .
       </p>
       {result ? (
         <p role="alert" className="text-sm text-red-400">

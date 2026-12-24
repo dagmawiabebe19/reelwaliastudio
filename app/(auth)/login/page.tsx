@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { LoginForm } from "@/components/auth/LoginForm";
+import { LegalLinks } from "@/components/legal/LegalLinks";
 
 export default async function LoginPage({
   searchParams,
@@ -32,6 +34,14 @@ export default async function LoginPage({
         </p>
       ) : null}
       <LoginForm />
+      <p className="mt-6 text-center text-sm text-muted">
+        By signing in, you agree to the{" "}
+        <Link href="/terms" className="underline hover:text-foreground">
+          Terms
+        </Link>{" "}
+        and confirm that you are 18 or older.
+      </p>
+      <LegalLinks className="mt-3 justify-center" />
     </div>
   );
 }
