@@ -22,6 +22,8 @@ import { createTake, markTakeFailed } from "@/lib/db/takes";
 import { composeVideoPrompt, normalizeShotIntent } from "@/lib/production/prompts";
 import { resolveSceneReferences } from "@/lib/production/resolve-references";
 import { voicesForShot } from "@/lib/production/voices";
+import { shotLessons } from "@/lib/review/learn-rules";
+import { lessonRules } from "@/lib/review/lessons";
 import { takeCreditReference } from "@/lib/video-jobs/settle";
 import { assertVideoJobsReady, insertVideoJob, videoJobStore } from "@/lib/video-jobs/store";
 
@@ -35,6 +37,8 @@ export interface GenerateTakeParams {
   audioMode?: SeedanceAudioMode;
   shotIntent?: string | null;
   takeCount?: number;
+  /** The director's notes on the last version, added to the shot's prompt. */
+  correction?: string;
 }
 
 export function requireConfiguredVideoModel(modelId: string): VideoModelSpec {
@@ -52,8 +56,13 @@ export function requireConfiguredVideoModel(modelId: string): VideoModelSpec {
 async function snapshotShot(
   params: GenerateTakeParams,
   model: VideoModelSpec,
+  userId: string,
 ): Promise<TakeJobParams> {
-  const [scene, series] = await Promise.all([getScene(params.sceneId), getSeries(params.seriesId)]);
+  const [scene, series, lessons] = await Promise.all([
+    getScene(params.sceneId),
+    getSeries(params.seriesId),
+    lessonRules(userId, params.seriesId, ["shot"]),
+  ]);
   if (!scene) throw new Error("Scene not found.");
   if (!series) throw new Error("Series not found.");
 
@@ -79,11 +88,17 @@ async function snapshotShot(
   return {
     sceneId: params.sceneId,
     ...(voices.length ? { voices } : {}),
-    prompt: composeVideoPrompt({
-      scenePrompt: scene.prompt?.trim() || scene.title,
-      shotIntent: normalizeShotIntent(params.shotIntent) ?? normalizeShotIntent(scene.shot_intent),
-      audioMode,
-    }),
+    prompt: [
+      composeVideoPrompt({
+        scenePrompt: scene.prompt?.trim() || scene.title,
+        shotIntent: normalizeShotIntent(params.shotIntent) ?? normalizeShotIntent(scene.shot_intent),
+        audioMode,
+      }),
+      params.correction,
+      shotLessons(lessons),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
     references: check.references.map(({ label, bucket, storagePath }) => ({
       label,
       bucket,
@@ -102,7 +117,7 @@ async function snapshotShot(
 export async function queueTakes(params: GenerateTakeParams, userId: string): Promise<string[]> {
   const model = requireConfiguredVideoModel(params.modelId);
   await assertVideoJobsReady();
-  const snapshot = await snapshotShot(params, model);
+  const snapshot = await snapshotShot(params, model, userId);
   const priced = {
     modelId: model.id,
     resolution: snapshot.resolution,

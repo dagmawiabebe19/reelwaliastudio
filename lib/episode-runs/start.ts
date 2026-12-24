@@ -13,6 +13,8 @@ import { CHECK_USD, remakeAllowanceUsd } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 import { usdToCredits } from "@/lib/credits/pricing";
+import { REVIEW_USD } from "@/lib/review/rules";
+import { reviewsReady } from "@/lib/review/store";
 import { assertVideoJobsReady, takeIdsWithVideoJobs } from "@/lib/video-jobs/store";
 
 /** What "Make episode" would do and cost right now. Free. */
@@ -57,6 +59,7 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
       ? soundUsd(seconds)
       : await filmSoundUsd(episodeId, await listChosenClips(episodeId));
   const checksUsd = (ready.length + running.length) * CHECK_USD;
+  const reviewUsd = scenes.length && (await reviewsReady()) ? REVIEW_USD : 0;
   return {
     shotCount: scenes.length,
     finished,
@@ -66,10 +69,11 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
     clipsUsd,
     musicUsd,
     checksUsd,
-    totalUsd: clipsUsd + musicUsd + checksUsd,
+    reviewUsd,
+    totalUsd: clipsUsd + musicUsd + checksUsd + reviewUsd,
     /** On top of the total, only if a clip fails its quality check. */
     remakeUsd: remakeAllowanceUsd(ready.map((shot) => shot.estimateUsd)),
-    totalCredits: (plan?.totalEstimate ?? 0) + usdToCredits(musicUsd) + ready.length,
+    totalCredits: (plan?.totalEstimate ?? 0) + usdToCredits(musicUsd + reviewUsd) + ready.length,
     seconds,
   };
 }

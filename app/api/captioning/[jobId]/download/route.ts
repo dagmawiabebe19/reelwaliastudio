@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCaptioningJob, listCues } from "@/lib/db/captioning";
 import { buildVtt } from "@/lib/captioning/vtt";
 import { SOURCE_LANG } from "@/lib/captioning/types";
+import { captionJobName } from "@/lib/captioning/job-name";
 
 interface RouteProps {
   params: Promise<{ jobId: string }>;
@@ -37,7 +38,7 @@ export async function GET(request: Request, { params }: RouteProps) {
     );
 
     const suffix = lang === SOURCE_LANG ? "en" : lang;
-    const filename = `${sanitize(job.title)}-${suffix}.vtt`;
+    const filename = `${sanitize(await captionJobName(job))}-${suffix}.vtt`;
 
     return new NextResponse(vtt, {
       headers: {

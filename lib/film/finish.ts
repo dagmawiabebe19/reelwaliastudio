@@ -95,7 +95,7 @@ async function orderTrack(film: FilmFinish, track: FilmTrack, prompt: string): P
 
 async function startSound(film: FilmFinish): Promise<void> {
   const before = await lastFinish(film.episode_id);
-  if (before?.tracks.length && sameTiming(before.plan.clipSeconds, film.plan.clipSeconds)) {
+  if (!film.plan.newMusic && before?.tracks.length && sameTiming(before.plan.clipSeconds, film.plan.clipSeconds)) {
     const jobs = await Promise.all(before.tracks.map((track) => findVideoJob("id", track.jobId)));
     if (jobs.every((job) => job?.state === "succeeded")) {
       await move(film, { status: "sound", tracks: before.tracks, claimed_at: new Date().toISOString() });
@@ -155,9 +155,15 @@ async function mix(film: FilmFinish, ready: FilmTrack[]): Promise<void> {
       save(film.raw_bucket, film.raw_path, source),
       ...tracks.map((track) => save(BUCKET, track.path, track.file)),
     ]);
-    const { buffer } = await mixFilm({ folder, film: source, tracks, plan: film.plan });
+    const { buffer, musicCutDb } = await mixFilm({ folder, film: source, tracks, plan: film.plan });
     const info = probeMp4(buffer);
     const db = createAdminClient();
+    if (musicCutDb) {
+      await db
+        .from("film_finishes")
+        .update({ plan: { ...film.plan, musicCutDb } })
+        .eq("export_id", film.export_id);
+    }
     const storagePath = buildGeneratedAssetPath(
       film.user_id,
       film.episode_id,

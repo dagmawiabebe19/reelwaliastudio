@@ -6,9 +6,11 @@ import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { assertWithinLimits } from "@/lib/credits/limits";
 import { filmSoundUsd, listChosenClips, startFilm } from "@/lib/export/start-film";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
+import { REVIEW_USD } from "@/lib/review/rules";
+import { reviewsReady } from "@/lib/review/store";
 import { runVideoJobs } from "@/lib/video-jobs";
 
-/** `approvedUsd` is the music and sound price the user saw. */
+/** `approvedUsd` is the music, sound and Exec note price the user saw. */
 export async function queueEpisodeFilmExport(
   episodeId: string,
   seriesId: string,
@@ -17,7 +19,8 @@ export async function queueEpisodeFilmExport(
   await verifyEpisodeOwnership(episodeId);
   const userId = await getActiveUserId();
   await assertSeriesBuilderReady();
-  const usd = await filmSoundUsd(episodeId, await listChosenClips(episodeId));
+  const sound = await filmSoundUsd(episodeId, await listChosenClips(episodeId));
+  const usd = sound + ((await reviewsReady()) ? REVIEW_USD : 0);
   if (!(usd <= approvedUsd + 0.005)) {
     throw new Error("The cost changed since you opened this page. Check the new price and try again.");
   }

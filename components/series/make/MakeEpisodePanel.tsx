@@ -2,18 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Download, Loader2, Play, X } from "lucide-react";
+import { Check, Download, Loader2, Play } from "lucide-react";
 import {
   makeEpisodeAction,
   makePicturesAction,
 } from "@/app/(app)/series/[id]/episodes/[episodeId]/make-actions";
 import { exportEpisodeFilmAction } from "@/app/(app)/series/[id]/episodes/[episodeId]/export-actions";
+import { useCopilotWorkspace } from "@/components/copilot/CopilotWorkspaceProvider";
+import { ReviewDialog } from "@/components/series/make/ReviewDialog";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 import { formatUsd } from "@/lib/credits/format";
 import { nextStep, type MakeStatus, type NextStep } from "@/lib/episode-runs/status";
 
-const STEPS = ["Pictures", "Clips", "Final episode"];
+const STEPS = ["Pictures", "Clips", "Final episode", "Review"];
 const STEP_INDEX: Record<NextStep, number> = {
   empty: 0,
   pictures: 0,
@@ -22,6 +24,7 @@ const STEP_INDEX: Record<NextStep, number> = {
   making: 1,
   joining: 2,
   update: 2,
+  noting: 3,
   done: 3,
 };
 
@@ -42,10 +45,12 @@ export function MakeEpisodePanel({
   initialStatus?: MakeStatus | null;
 }) {
   const router = useRouter();
+  const { setCopilotDraft, setCollapsed } = useCopilotWorkspace();
   const [status, setStatus] = useState<MakeStatus | null>(initialStatus);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [watching, setWatching] = useState(false);
+  const [draft, setDraft] = useState("");
   const seen = useRef("");
 
   const load = useCallback(async () => {
@@ -63,17 +68,18 @@ export function MakeEpisodePanel({
 
   const step = status ? nextStep(status) : null;
   const waiting =
-    step === "making" || step === "joining" || step === "pictures-busy" || Boolean(status?.running);
+    step === "making" || step === "joining" || step === "pictures-busy" || step === "noting" || Boolean(status?.running);
 
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
 
   useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => void load(), 8000);
+    // A finished episode is checked slowly, because the co-pilot can start a redo too.
+    if (!waiting && step !== "done") return;
+    const timer = window.setInterval(() => void load(), waiting ? 8000 : 20_000);
     return () => window.clearInterval(timer);
-  }, [waiting, load]);
+  }, [waiting, step, load]);
 
   // Refresh the shots below when something finishes.
   const fingerprint = status
@@ -109,6 +115,8 @@ export function MakeEpisodePanel({
 
   const { pictures } = status;
   const failedPictures = pictures.items.filter((item) => item.failed);
+  const openNotes = status.review?.notes.filter((note) => note.status === "open").length ?? 0;
+  const reviewing = step === "done" || step === "noting";
   const left = status.shots - status.finished;
   const copy: Record<Exclude<NextStep, "empty">, { title: string; text: string }> = {
     pictures: {
@@ -122,7 +130,7 @@ export function MakeEpisodePanel({
     make: left
       ? {
           title: status.finished ? `${left} of ${status.shots} clips to go` : "Ready to make",
-          text: "Check the cast and shots first. Then the Studio makes every clip, checks its quality, and adds one music track and the final mix.",
+          text: "Check the cast and shots first. Then the Studio makes every clip, checks it, adds one music track and the final mix, and Exec note watches it before you do.",
         }
       : {
           title: "All clips are ready",
@@ -148,9 +156,17 @@ export function MakeEpisodePanel({
       title: "You changed a clip",
       text: "Update the final episode to use it. Music is only made again if the length changed.",
     },
+    noting: {
+      title: "Exec note is checking your episode",
+      text: "It writes down any faults it sees, with the time. You can already watch it and add your own notes.",
+    },
     done: {
-      title: "Your episode is ready",
-      text: status.film?.note ?? "Watch it. To replace a clip, pick that shot below and generate it again.",
+      title: openNotes ? `Your episode is ready, with ${openNotes} open note${openNotes === 1 ? "" : "s"}` : "Your episode is ready to review",
+      text:
+        status.film?.note ??
+        (openNotes
+          ? "Watch it, add your own notes, then redo it from the notes."
+          : "Watch it and type notes where something is wrong, or download it."),
     },
   };
   const current = STEP_INDEX[step];
@@ -160,9 +176,9 @@ export function MakeEpisodePanel({
       ? status.problems.map((p) => `${p.title}: ${p.reason}`)
       : failedPictures.length && step === "pictures"
         ? failedPictures.map((p) => `${p.name}: ${p.failed}`)
-        : status.run?.message && step !== "done" && step !== "update"
+        : status.run?.message && step !== "update"
           ? [status.run.message]
-          : status.joinError && step !== "done"
+          : status.joinError && !reviewing
             ? [status.joinError]
             : [];
 
@@ -195,7 +211,7 @@ export function MakeEpisodePanel({
           <p className="text-sm text-muted">{copy[step].text}</p>
           {step === "make" && status.remakeUsd > 0 ? (
             <p className="text-sm text-muted">
-              Up to {formatUsd(status.remakeUsd)} more, only if a clip fails the quality check and is made again.
+              Up to {formatUsd(status.remakeUsd)} more, only if a clip fails its check and is made again.
             </p>
           ) : null}
         </div>
@@ -246,12 +262,16 @@ export function MakeEpisodePanel({
           ) : null}
           {status.film ? (
             <>
-              <Button variant="secondary" type="button" onClick={() => setWatching(true)}>
+              <Button
+                variant={reviewing ? undefined : "secondary"}
+                type="button"
+                onClick={() => setWatching(true)}
+              >
                 <Play className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-                {step === "done" ? "Watch" : "Watch last version"}
+                {reviewing ? "Watch and add notes" : "Watch last version"}
               </Button>
-              {step === "done" ? (
-                <a href={status.film.downloadUrl} className="focus-ring studio-btn studio-btn-primary">
+              {reviewing ? (
+                <a href={status.film.downloadUrl} className="focus-ring studio-btn studio-btn-secondary">
                   <Download className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
                   Download episode
                 </a>
@@ -267,7 +287,7 @@ export function MakeEpisodePanel({
           ))}
         </ul>
       ) : null}
-      {step === "done" && status.checks.notes.length ? (
+      {step === "done" && !status.review && status.checks.notes.length ? (
         <ul className="mt-2 space-y-1 text-sm text-amber-200">
           {status.checks.notes.map((note) => (
             <li key={note.title}>
@@ -277,10 +297,20 @@ export function MakeEpisodePanel({
         </ul>
       ) : null}
       {watching && status.film ? (
-        <FilmDialog
-          url={status.film.watchUrl}
-          downloadUrl={status.film.downloadUrl}
+        <ReviewDialog
+          key={status.film.id}
+          episodeId={episodeId}
+          film={status.film}
+          review={status.review}
           portrait={orientation === "portrait"}
+          making={step === "making" || step === "joining"}
+          draft={draft}
+          onDraft={setDraft}
+          onChanged={load}
+          onAskCopilot={() => {
+            setCopilotDraft("My notes are in. Redo the episode from them.");
+            setCollapsed(false);
+          }}
           onClose={() => setWatching(false)}
         />
       ) : null}
@@ -289,51 +319,7 @@ export function MakeEpisodePanel({
 }
 
 function checkingText(checks: MakeStatus["checks"]): string {
-  if (checks.remaking.length) return `Making a clip again because it failed the quality check: ${checks.remaking.join(", ")}.`;
-  if (checks.checking) return "Checking faces, picture and sound quality. You can close this page.";
+  if (checks.remaking.length) return `Making a clip again because it failed its check: ${checks.remaking.join(", ")}.`;
+  if (checks.checking) return "Checking faces, picture and sound. You can close this page.";
   return "You can close this page. Each clip is checked, then joined with music by itself.";
-}
-
-function FilmDialog({
-  url,
-  downloadUrl,
-  portrait,
-  onClose,
-}: {
-  url: string;
-  downloadUrl: string;
-  portrait: boolean;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  // Links are renewed while the page is open. Keep the first so playback isn't interrupted.
-  const [source] = useState(url);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      aria-label="Final episode"
-      className="m-auto rounded-xl border border-border bg-surface p-3 text-foreground backdrop:bg-black/80"
-    >
-      <video
-        src={source}
-        controls
-        autoPlay
-        playsInline
-        className={`rounded-lg bg-black ${portrait ? "aspect-[9/16] h-[75dvh]" : "aspect-video w-[min(90vw,60rem)]"} max-w-full`}
-      />
-      <div className="mt-3 flex justify-between gap-2">
-        <Button variant="secondary" type="button" onClick={() => ref.current?.close()}>
-          <X className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-          Close
-        </Button>
-        <a href={downloadUrl} className="focus-ring studio-btn studio-btn-primary">
-          Download episode
-        </a>
-      </div>
-    </dialog>
-  );
 }

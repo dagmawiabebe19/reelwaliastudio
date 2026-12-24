@@ -63,6 +63,7 @@ import { createIngredient, getIngredient } from "@/lib/db/ingredients";
 import { bindIngredientToScene } from "@/lib/db/scene-ingredients";
 import { bindSheetToScene } from "@/lib/db/scene-sheets";
 import { getScene } from "@/lib/db/scenes";
+import { reviewTool } from "@/lib/ai/copilot/review-tool";
 import { resolveCopilotModel } from "@/lib/ai/copilot/resolve-model";
 import { formatToolDoneSummary, formatToolRunningLabel } from "@/lib/ai/copilot/progress";
 import {
@@ -134,6 +135,8 @@ type ToolExecutionOptions = {
   abortSignal?: AbortSignal;
   billing?: TurnBillingState;
   userId?: string;
+  /** What the co-pilot said before the user's newest message. */
+  lastReply?: string | null;
 };
 
 async function executeTool(
@@ -602,6 +605,27 @@ async function executeTool(
       };
     }
 
+    case "get_review_notes":
+    case "redo_from_notes": {
+      const resolved = await resolveDraftStoryboardEpisodeId(context, args);
+      if ("error" in resolved) return { error: resolved.error };
+      if (!options?.userId) return { error: "Not signed in." };
+      const numbers = Array.isArray(args.note_numbers)
+        ? args.note_numbers.map(Number).filter((number) => Number.isInteger(number) && number > 0)
+        : undefined;
+      try {
+        return await reviewTool({
+          seriesId: context.seriesId,
+          episodeId: resolved.episodeId,
+          userId: options.userId,
+          only: numbers,
+          start: name === "redo_from_notes",
+          lastReply: options.lastReply ?? null,
+        });
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : "The notes could not be read." };
+      }
+    }
     case "get_screenplay_scenes": {
       const screenplayId = String(args.screenplay_id ?? "").trim();
       const fromScene = Number(args.from_scene);
@@ -805,6 +829,9 @@ export async function runCopilotStream(input: {
     });
 
     const history = await listChatMessages(input.sessionId);
+    const spoken = history.filter((m) => m.role === "user" || m.role === "assistant");
+    const previous = spoken.at(-2);
+    const lastReply = previous?.role === "assistant" ? previous.content : null;
     const client = new Anthropic({ apiKey });
     const system = buildCopilotSystemBlocks(input.context);
 
@@ -872,7 +899,7 @@ export async function runCopilotStream(input: {
             input.context,
             emitProgress,
             emitOutput,
-            { abortSignal: input.abortSignal, billing, userId },
+            { abortSignal: input.abortSignal, billing, userId, lastReply },
           );
         } catch (error) {
           if (error instanceof CopilotAbortError) {

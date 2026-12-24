@@ -68,6 +68,10 @@ export function formatToolDoneSummary(name: string, result: Record<string, unkno
         ? `Episode summary refreshed (${chars} chars)`
         : "Episode summary — unchanged";
     }
+    case "get_review_notes":
+      return "Read the notes";
+    case "redo_from_notes":
+      return result.started ? "Started the redo" : "Waiting for your OK on the price";
     case "get_screenplay_scenes": {
       const count = Array.isArray(result.scenes) ? result.scenes.length : 0;
       return `Loaded ${count} screenplay scene${count === 1 ? "" : "s"}`;
@@ -91,6 +95,10 @@ function toolDisplayName(name: string): string {
       return "update_series_memory";
     case "update_episode_summary":
       return "update_episode_summary";
+    case "get_review_notes":
+      return "Notes";
+    case "redo_from_notes":
+      return "Redo from notes";
     case "get_screenplay_scenes":
       return "get_screenplay_scenes";
     default:

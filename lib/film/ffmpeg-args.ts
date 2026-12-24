@@ -28,6 +28,10 @@ export function mixArgs(input: {
   tracks: MixTrack[];
   seconds: number;
   output: string;
+  /** Louder or quieter score, in dB. */
+  musicDb?: number;
+  /** Also save the clips' own sound and the dipped score alone, to compare them. */
+  stems?: { voice: string; music: string };
 }): string[] {
   const { tracks, seconds } = input;
   const music = tracks.filter((track) => track.role === "music");
@@ -55,7 +59,7 @@ export function mixArgs(input: {
     if (track.role === "music") {
       filters.push(`${chain}[raw${index}]`);
       filters.push(
-        `[raw${index}][key${key}]sidechaincompress=threshold=0.02:ratio=5:attack=60:release=700[t${index}]`,
+        `[raw${index}][key${key}]sidechaincompress=threshold=0.02:ratio=5:attack=60:release=700,volume=${n(input.musicDb ?? 0)}dB[t${index}]`,
       );
       key += 1;
     } else {
@@ -63,6 +67,19 @@ export function mixArgs(input: {
     }
     mix.push(`[t${index}]`);
   });
+  const stems = music.length ? input.stems : undefined;
+  if (stems) {
+    const scores = tracks.flatMap((track, index) => (track.role === "music" ? [index] : []));
+    filters.push("[voice]asplit=2[voicemix][voicestem]");
+    mix[0] = "[voicemix]";
+    for (const index of scores) {
+      filters.push(`[t${index}]asplit=2[m${index}][s${index}]`);
+      mix[mix.indexOf(`[t${index}]`)] = `[m${index}]`;
+    }
+    filters.push(
+      `${scores.map((index) => `[s${index}]`).join("")}amix=inputs=${scores.length}:duration=first:normalize=0[musicstem]`,
+    );
+  }
   filters.push(`${mix.join("")}amix=inputs=${mix.length}:duration=first:normalize=0[out]`);
   return [
     "-y",
@@ -76,7 +93,34 @@ export function mixArgs(input: {
     "-ar",
     "48000",
     input.output,
+    ...(stems ? ["-map", "[voicestem]", "-c:a", "pcm_s16le", stems.voice] : []),
+    ...(stems ? ["-map", "[musicstem]", "-c:a", "pcm_s16le", stems.music] : []),
   ];
+}
+
+/** How far the score should sit under speech. */
+const MUSIC_GAP_DB = 12;
+
+/** Loudness every tenth of a second. */
+function loudnessCurve(log: string): Map<string, number> {
+  return new Map([...log.matchAll(/\bt:\s*([\d.]+)\s.*?\bM:\s*(-?[\d.]+)/g)].map((m) => [m[1], Number(m[2])]));
+}
+
+/** How many dB to turn the score down so it stays under the voices. 0 when it already does. */
+export function musicCut(voiceLog: string, musicLog: string, wantedDb = 0): number {
+  const average = readLoudness(voiceLog);
+  if (average === null) return 0;
+  const music = loudnessCurve(musicLog);
+  const gaps = [...loudnessCurve(voiceLog)]
+    // Only while someone is talking: near the average level or above it.
+    .filter(([at, level]) => level > Math.max(-45, average - 8) && music.has(at))
+    .map(([at, level]) => level - music.get(at)!)
+    .sort((a, b) => a - b);
+  if (gaps.length < 10) return 0;
+  // Judged by the loudest quarter of the score, not the average moment.
+  const gap = gaps[Math.floor(gaps.length / 4)];
+  const cut = MUSIC_GAP_DB - Math.max(0, wantedDb) - gap;
+  return cut > 1 ? Math.min(12, cut) : 0;
 }
 
 export function loudnessArgs(file: string): string[] {
@@ -180,4 +224,18 @@ export function readInspection(
     else if (Math.min(width, height) < 700) serious.push(`It is only ${Math.min(width, height)}p, not 720p.`);
   }
   return { serious: serious.length > 0, problems: [...serious, ...minor] };
+}
+
+/** Finds black, frozen and silent stretches in a finished episode. */
+export function faultArgs(file: string, hasAudio: boolean): string[] {
+  return [
+    "-i",
+    file,
+    "-vf",
+    "scale=240:-2,blackdetect=d=0.5:pix_th=0.08,freezedetect=n=-60dB:d=3",
+    ...(hasAudio ? ["-af", "silencedetect=n=-50dB:d=4"] : ["-an"]),
+    "-f",
+    "null",
+    "-",
+  ];
 }

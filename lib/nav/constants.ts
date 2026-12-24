@@ -9,6 +9,7 @@ export const PRIMARY_NAV_ITEMS = [
   { href: "/", label: "Home" },
   { href: "/projects", label: "Shows" },
   { href: "/captioning", label: "Captions" },
+  { href: "/lessons", label: "Lessons" },
   { href: "/credits", label: "Credits" },
 ] as const;
 

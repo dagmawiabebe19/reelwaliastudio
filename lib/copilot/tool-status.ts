@@ -118,6 +118,10 @@ export function friendlyToolRunning(
   const kind = ingredientKind(args);
 
   switch (name) {
+    case "get_review_notes":
+      return { message: "Reading the notes…", icon: "clapperboard" };
+    case "redo_from_notes":
+      return { message: "Starting the redo…", icon: "clapperboard" };
     case "add_ingredient": {
       if (kind === "outfit" && isGenerating(args)) {
         const costume = itemName ?? "costume";

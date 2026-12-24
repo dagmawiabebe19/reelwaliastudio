@@ -9,10 +9,14 @@ import {
   decideItem,
   type EpisodeRun,
   type RunItem,
+  keepOldVersion,
+  keptMessage,
 } from "@/lib/episode-runs/decide";
 import { claimActiveRuns, updateRun } from "@/lib/episode-runs/store";
 import { keepFirst, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { startFilm } from "@/lib/export/start-film";
+import { getFinish } from "@/lib/film/store";
+import { musicNotesInUse, settleNotes } from "@/lib/review/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { takeCreditReference } from "@/lib/video-jobs/settle";
 import { findVideoJob, insertVideoJob, videoJobStore } from "@/lib/video-jobs/store";
@@ -198,6 +202,10 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
       await updateRun(run.id, { items });
       continue;
     }
+    if (decision.state === "failed" && keepOldVersion(item, decision.error)) {
+      await updateRun(run.id, { items });
+      continue;
+    }
     if (decision.state === "failed") failed.push({ title: item.title, error: decision.error });
     if (decision.state === "retry") {
       // Saved before anything is queued, so a crash can never lead to a third try.
@@ -208,23 +216,33 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
         waiting = true;
         await updateRun(run.id, { items });
       } catch (failure) {
-        failed.push({
-          title: item.title,
-          error: failure instanceof Error ? failure.message : decision.error,
-        });
+        const error = failure instanceof Error ? failure.message : decision.error;
+        if (keepOldVersion(item, error)) await updateRun(run.id, { items });
+        else failed.push({ title: item.title, error });
       }
     }
   }
 
   if (waiting) return;
   if (failed.length) {
+    await settleNotes(run.id, "open");
     await updateRun(run.id, { status: "attention", message: attentionMessage(failed) });
+    return;
+  }
+  const kept = items.filter((item) => item.redoFailed);
+  if (kept.length && kept.length === items.length && !(await musicNotesInUse(run.episode_id)).length) {
+    await settleNotes(run.id, "open");
+    await updateRun(run.id, {
+      status: "attention",
+      message: `${attentionMessage(kept.map((item) => ({ title: item.title, error: item.redoFailed })))} Your episode has not changed.`,
+    });
     return;
   }
   for (const item of items) await chooseTake(item.sceneId, item.takeId!);
 
   const missing = await chooseMissingClips(run.episode_id);
   if (missing.length) {
+    await settleNotes(run.id, "open");
     await updateRun(run.id, {
       status: "attention",
       message: `No finished clip for: ${missing.join(", ")}. Press Make episode to finish it.`,
@@ -236,6 +254,8 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
     seriesId: run.series_id,
     userId: run.user_id,
   });
+  await settleNotes(run.id, "open", { target: "shot", sceneIds: kept.map((item) => item.sceneId) });
+  await settleNotes(run.id, "redone", { target: "shot" });
   await updateRun(run.id, { status: "joining", export_id: exportId });
 }
 
@@ -276,8 +296,13 @@ async function advanceJoining(run: EpisodeRun): Promise<void> {
     .eq("id", run.export_id ?? "")
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (film?.status === "ready") await updateRun(run.id, { status: "done", message: null });
-  else if (!film || film.status === "failed") {
+  if (film?.status === "ready") {
+    // Without a finished mix the film has no new music, so those notes stay open.
+    const finish = run.export_id ? await getFinish(run.export_id) : null;
+    await settleNotes(run.id, finish?.status === "done" ? "redone" : "open");
+    await updateRun(run.id, { status: "done", message: keptMessage(run.items) });
+  } else if (!film || film.status === "failed") {
+    await settleNotes(run.id, "open");
     await updateRun(run.id, {
       status: "attention",
       message: `All clips are ready, but joining them failed. ${film?.error_message ?? ""} Press Make episode to join them again.`,

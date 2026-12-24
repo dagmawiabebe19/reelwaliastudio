@@ -1,4 +1,5 @@
 import { mentionsName } from "@/lib/production/name-match";
+import type { FilmShot } from "@/lib/review/rules";
 
 /** Pure rules for an episode's score, room sound and colour. No network, no database. */
 export const MUSIC_ENDPOINT = "sonilo/v1.1/video-to-music";
@@ -15,7 +16,19 @@ export const toGrade = (value: unknown): Grade =>
 
 export type SoundRole = "music" | "ambience";
 export type SoundCue = { role: SoundRole; prompt: string; startSeconds: number; seconds: number };
-export type FilmFinishPlan = { grade: Grade; clipSeconds: number[]; cues: SoundCue[] };
+export type FilmFinishPlan = {
+  grade: Grade;
+  clipSeconds: number[];
+  cues: SoundCue[];
+  /** Which shot is where in this film, so a timecoded note finds its shot. */
+  shots?: FilmShot[];
+  /** The user asked for different music, so the old track is not used again. */
+  newMusic?: boolean;
+  /** Louder or quieter than usual, from the user's notes. */
+  musicDb?: number;
+  /** How much the music was turned down by itself to keep voices clear. Set after mixing. */
+  musicCutDb?: number;
+};
 
 export type SoundJobParams = SoundCue & {
   episodeId: string;
@@ -43,6 +56,8 @@ export function planFilmFinish(input: {
   sound: string;
   places: Array<{ name: string; description: string | null }>;
   clips: Array<{ title: string; prompt: string; seconds: number }>;
+  /** Corrections and past lessons for the composer. They come first so they are never cut off. */
+  musicNotes?: string[];
 }): FilmFinishPlan {
   const blocks: Array<{ place: string; start: number; seconds: number }> = [];
   const beats: string[] = [];
@@ -69,6 +84,7 @@ export function planFilmFinish(input: {
     seconds: at,
     prompt: [
       "Instrumental film score only. No vocals. One continuous piece from the first second to the last.",
+      ...(input.musicNotes?.length ? [`Must follow: ${input.musicNotes.join(" ").slice(0, 700)}`] : []),
       input.music || "Cinematic drama score, intimate and tense, strings, piano and low pulses.",
       `Story: ${input.logline || input.title}.`,
       `Moments: ${beats.join("; ")}.`,

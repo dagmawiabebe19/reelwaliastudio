@@ -4,6 +4,7 @@ import { getCaptioningJob, listCues, listTranslations } from "@/lib/db/captionin
 import { ALL_LANGUAGES } from "@/lib/captioning/languages";
 import { buildVtt } from "@/lib/captioning/vtt";
 import { SOURCE_LANG } from "@/lib/captioning/types";
+import { captionJobName } from "@/lib/captioning/job-name";
 
 interface RouteProps {
   params: Promise<{ jobId: string }>;
@@ -23,6 +24,7 @@ export async function GET(_request: Request, { params }: RouteProps) {
       translations.filter((t) => t.status === "ready").map((t) => t.lang),
     );
 
+    const name = await captionJobName(job);
     const zip = new JSZip();
     let fileCount = 0;
 
@@ -41,7 +43,7 @@ export async function GET(_request: Request, { params }: RouteProps) {
         })),
       );
 
-      const filename = `${sanitize(job.title)}-${lang.code}.vtt`;
+      const filename = `${sanitize(name)}-${lang.code}.vtt`;
       zip.file(filename, vtt);
       fileCount += 1;
     }
@@ -51,7 +53,7 @@ export async function GET(_request: Request, { params }: RouteProps) {
     }
 
     const buffer = await zip.generateAsync({ type: "arraybuffer" });
-    const zipName = `${sanitize(job.title)}-captions.zip`;
+    const zipName = `${sanitize(name)}-captions.zip`;
 
     return new NextResponse(buffer, {
       headers: {

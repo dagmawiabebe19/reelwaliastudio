@@ -30,6 +30,7 @@ import {
 import { effectiveOrientation } from "@/lib/storyboard/orientation";
 import { noteStudioRender } from "@/lib/debug/studio-render-count";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
+import { episodeName } from "@/lib/export/names";
 
 const STRIP_END_DROP_ID = "__strip_end__";
 const SCENE_DRAG_MIME = "application/x-reelwalia-scene-id";
@@ -470,7 +471,7 @@ export const SceneRail = memo(function SceneRail({
           <optgroup label="Other episodes">
             {otherEpisodes.map((episode) => (
               <option key={episode.id} value={episode.id}>
-                {episode.title}
+                {episodeName(episode)}
               </option>
             ))}
           </optgroup>

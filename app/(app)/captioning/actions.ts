@@ -43,6 +43,8 @@ import {
   estimateTranslationCreditsPerLanguage,
 } from "@/lib/credits/pricing";
 import { createClient } from "@/lib/supabase/server";
+import { captionJobName } from "@/lib/captioning/job-name";
+import { episodeBucketLabel } from "@/lib/storyboard/episode-buckets";
 
 const MAX_VIDEO_BYTES = 524_288_000; // 500 MB — matches bucket limit
 const ALLOWED_VIDEO_EXT = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv"]);
@@ -341,7 +343,7 @@ export async function getBurnedVideoUrlAction(jobId: string) {
     const { data, error } = await supabase.storage
       .from(job.video_bucket)
       .createSignedUrl(job.burned_video_path, 3600, {
-        download: `${job.title}-english-social.mp4`,
+        download: `${await captionJobName(job)}-english-social.mp4`,
       });
 
     if (error || !data?.signedUrl) {
@@ -451,11 +453,13 @@ export async function getLanguageBurnedVideoUrlAction(jobId: string, lang: strin
 
     let seriesSlug: string | null = null;
     let episodeSlug: string | null = null;
+    let episodeCode: string | null = null;
     if (job.episode_id) {
       try {
         const episode = await getEpisode(job.episode_id);
         if (episode) {
           episodeSlug = episode.title;
+          episodeCode = episodeBucketLabel(episode.sort_order);
           const series = await getSeries(episode.series_id);
           seriesSlug = series?.title ?? null;
         }
@@ -467,6 +471,7 @@ export async function getLanguageBurnedVideoUrlAction(jobId: string, lang: strin
     const filename = burnedExportDownloadFilename({
       seriesSlug,
       episodeSlug,
+      episodeCode,
       jobTitle: job.title,
       lang,
     });
@@ -515,7 +520,7 @@ export async function getCaptionVttAction(jobId: string, lang: string) {
         text: row.text,
       })),
     );
-    return { vtt, filename: `${job.title}-${lang}.vtt` };
+    return { vtt, filename: `${await captionJobName(job)}-${lang}.vtt` };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Could not load captions.",

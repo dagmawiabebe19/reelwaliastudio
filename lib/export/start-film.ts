@@ -12,6 +12,9 @@ import {
   type FilmFinishPlan,
 } from "@/lib/film/sound-plan";
 import { lastFinish, queueFinish } from "@/lib/film/store";
+import { lessonRules } from "@/lib/review/lessons";
+import { nextMusicDb } from "@/lib/review/rules";
+import { musicNotesInUse, queueReview } from "@/lib/review/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertVideoJobsReady, insertVideoJob } from "@/lib/video-jobs/store";
 
@@ -75,12 +78,14 @@ export async function listChosenClips(episodeId: string): Promise<TakeWithAsset[
 /** Score, room sound and colour for these clips, from the show's own style. */
 async function planFinish(input: {
   seriesId: string;
+  episodeId: string;
+  userId: string;
   episode: { title: string; logline: string | null };
   bible: unknown;
   takes: TakeWithAsset[];
 }): Promise<FilmFinishPlan> {
   const db = createAdminClient();
-  const [scenes, places] = await Promise.all([
+  const [scenes, places, notes, lessons, before] = await Promise.all([
     db
       .from("scenes")
       .select("id, title, prompt")
@@ -90,27 +95,44 @@ async function planFinish(input: {
       .select("name, description")
       .eq("series_id", input.seriesId)
       .eq("kind", "location"),
+    musicNotesInUse(input.episodeId),
+    lessonRules(input.userId, input.seriesId, ["music"]),
+    lastFinish(input.episodeId),
   ]);
   if (scenes.error || places.error) throw new Error((scenes.error ?? places.error)!.message);
   const bible = toBible(input.bible);
-  return planFilmFinish({
+  const used = input.takes.filter((take) => take.media_type === "video" && take.assets);
+  const plan = planFilmFinish({
     title: input.episode.title,
     logline: input.episode.logline,
     grade: bible.grade,
     music: bible.music,
     sound: bible.sound,
     places: (places.data ?? []) as Array<{ name: string; description: string | null }>,
-    clips: input.takes
-      .filter((take) => take.media_type === "video" && take.assets)
-      .map((take) => {
-        const scene = scenes.data!.find((item) => item.id === take.scene_id);
-        return {
-          title: (scene?.title as string) ?? "",
-          prompt: (scene?.prompt as string) ?? "",
-          seconds: Number(take.duration_seconds ?? 0),
-        };
-      }),
+    musicNotes: [
+      ...notes.filter((note) => note.target === "music").map((note) => note.body),
+      ...lessons,
+    ],
+    clips: used.map((take) => {
+      const scene = scenes.data!.find((item) => item.id === take.scene_id);
+      return {
+        title: (scene?.title as string) ?? "",
+        prompt: (scene?.prompt as string) ?? "",
+        seconds: Number(take.duration_seconds ?? 0),
+      };
+    }),
   });
+  return {
+    ...plan,
+    newMusic: notes.some((note) => note.target === "music"),
+    musicDb: nextMusicDb(before?.plan.musicDb ?? 0, notes),
+    shots: used.map((take) => ({
+      sceneId: take.scene_id,
+      takeId: take.id,
+      title: (scenes.data!.find((item) => item.id === take.scene_id)?.title as string) ?? "",
+      seconds: Number(take.duration_seconds ?? 0),
+    })),
+  };
 }
 
 /** What the music and room sound will cost. Free when the cut lengths didn't change. */
@@ -161,6 +183,7 @@ export async function startFilm(input: {
     .select("id")
     .single();
   if (error) throw new Error(error.message);
+  await queueReview({ exportId: film.id as string, episodeId: input.episodeId, userId: input.userId });
   if (single?.assets) {
     const queued = await queueFinish({
       exportId: film.id as string,

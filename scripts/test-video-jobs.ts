@@ -40,15 +40,21 @@ import {
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
-import { inspectArgs, loudnessArgs, readInspection, readLoudness } from "@/lib/film/ffmpeg-args";
+import { faultArgs, inspectArgs, loudnessArgs, musicCut, readInspection, readLoudness } from "@/lib/film/ffmpeg-args";
 import { mixFilm } from "@/lib/film/mix";
 import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
-import { canRetry, decideItem, type RunItem } from "@/lib/episode-runs/decide";
+import { canRetry, decideItem, keepOldVersion, keptMessage, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
 import { buildQwenImageRequest, createPacer, qwenImageUrl } from "@/lib/ai/image/qwen-request";
 import { pickOutfits } from "@/lib/production/pick-outfit";
 import { encodeWav, readVoiceWav, trimVoice, voicesForShot, VOICE_SAMPLE_RATE } from "@/lib/production/voices";
+import {
+  frameTimes, nextMusicDb, placeShots, priceWasShown, readExecNotes, readFilmFaults, REVIEW_USD, shotAt,
+  shotCorrection, sortNotes, timecode, type ReviewNote,
+} from "@/lib/review/rules";
+import { pickLessons, readLessons, teaches, type Lesson } from "@/lib/review/learn-rules";
+import { episodeFileName, episodeName } from "@/lib/export/names";
 import { mentionsName } from "@/lib/production/name-match";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
@@ -587,7 +593,7 @@ test("episode plans are cleaned, reuse known cast and are priced", () => {
   assert.ok(mentionsName(plan.shots[0].prompt, "Al") && mentionsName(plan.shots[1].prompt, "Garage"));
   const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165, perAngle: 0.046 });
   assert.equal(cost.pictureCount, 7);
-  assert.ok(Math.abs(cost.total - (2.5 + 2 * 0.165 + 5 * 0.046 + 25 * 0.0108 + 2 * 0.03)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (2.5 + 2 * 0.165 + 5 * 0.046 + 25 * 0.0108 + 2 * 0.03 + REVIEW_USD)) < 1e-9);
   assert.throws(() => normalizePlan({ shots: [] }, known), /no shots/);
   assert.throws(() => parsePlanJson("sorry"), /unreadable/);
   assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", wardrobe: "", voice: "Low" });
@@ -605,7 +611,7 @@ test("the picture model gets the whole look of a person", () => {
 test("the episode page shows one next step", () => {
   const base: MakeStatus = {
     run: null, joining: false, finishing: null, remakeUsd: 0,
-    checks: { checking: 0, done: 0, remaking: [], notes: [] }, joinError: null, film: null, shots: 2, finished: 0, running: 0,
+    checks: { checking: 0, done: 0, remaking: [], notes: [] }, joinError: null, film: null, review: null, shots: 2, finished: 0, running: 0,
     seconds: 20, costUsd: 2, problems: [], pictures: { costUsd: 0, items: [] },
     month: { usedUsd: 0, limitUsd: 100 },
   };
@@ -616,6 +622,9 @@ test("the episode page shows one next step", () => {
   assert.equal(nextStep(base), "make");
   assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
   assert.equal(nextStep({ ...base, finished: 2, film }), "done");
+  const review = { exec: "checking" as const, execUsd: 0.25, musicCutDb: 0, notes: [], redo: null };
+  assert.equal(nextStep({ ...base, finished: 2, film, review }), "noting");
+  assert.equal(nextStep({ ...base, finished: 2, film, review: { ...review, exec: "done" } }), "done");
   assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
 });
 
@@ -771,7 +780,7 @@ test("the real video editor mixes, grades and measures a film", async () => {
     ]);
     await ffmpeg(["-y", ...tone(600, 6, 0.8), file("music.wav")]);
     await ffmpeg(["-y", ...tone(90, 3, 0.8), file("room.wav")]);
-    const { file: final } = await mixFilm({
+    const { file: final, musicCutDb } = await mixFilm({
       folder,
       film: file("film.mp4"),
       tracks: [
@@ -780,6 +789,23 @@ test("the real video editor mixes, grades and measures a film", async () => {
       ],
       plan: { grade: "moody" },
     });
+    // This voice is quieter than normal, so the score has to come down further than the usual dip.
+    assert.ok(musicCutDb > 1 && musicCutDb <= 12, `cut ${musicCutDb}`);
+    const loud = {
+      folder,
+      film: file("film.mp4"),
+      tracks: [{ file: file("music.wav"), role: "music" as const, startSeconds: 0, seconds: 6 }],
+    };
+    await mixFilm({ ...loud, plan: { grade: "natural", musicDb: -20 } });
+    const before = musicCut(
+      await ffmpeg(loudnessArgs(file("stem-voice.wav"))),
+      await ffmpeg(loudnessArgs(file("stem-music.wav"))),
+    );
+    assert.equal(before, 0);
+    await ffmpeg(["-y", ...tone(300, 6, 0.6), file("a.wav")]);
+    await ffmpeg(["-y", ...tone(600, 6, 0.6), file("b.wav")]);
+    const same = musicCut(await ffmpeg(loudnessArgs(file("a.wav"))), await ffmpeg(loudnessArgs(file("b.wav"))));
+    assert.ok(same > 9 && same <= 12, `cut ${same}`);
     const info = probeMp4(await readFile(final));
     assert.equal(info.width, 720);
     assert.equal(info.hasAudio, true);
@@ -796,9 +822,93 @@ test("the real video editor mixes, grades and measures a film", async () => {
       "-y", "-f", "lavfi", "-i", "color=black:s=720x1280:r=24:d=6",
       "-c:v", "libx264", "-pix_fmt", "yuv420p", file("black.mp4"),
     ]);
+    const faults = readFilmFaults(await ffmpeg(faultArgs(file("black.mp4"), false)), 8);
+    assert.match(faults[0].body, /black for/);
     const broken = readInspection(await ffmpeg(inspectArgs(file("black.mp4"), false)), { ...expected, hasSound: false });
     assert.equal(broken.serious, true);
     assert.match(broken.problems.join(" "), /black picture/);
     assert.match(broken.problems.join(" "), /no sound/);
   });
+});
+
+const reviewNote = (patch: Partial<ReviewNote>): ReviewNote => ({
+  id: "n", episode_id: "e", export_id: "f", scene_id: "s1", run_id: null, number: 1, author: "you",
+  at_seconds: 0, shot_seconds: 0, body: "Fix it", fix: null, target: "shot", topic: null, status: "open", ...patch,
+});
+
+test("timecoded notes find their shot and become corrections", () => {
+  const shots = placeShots([
+    { sceneId: "s1", takeId: "t1", title: "Door", seconds: 10 },
+    { sceneId: "s2", takeId: "t2", title: "Kiss", seconds: 15 },
+  ]);
+  assert.equal(shotAt(shots, 9.9)?.title, "Door");
+  assert.equal(shotAt(shots, 10)?.title, "Kiss");
+  assert.equal(timecode(83.4), "1:23");
+  const times = frameTimes(shots);
+  assert.ok(times.every((frame) => frame.at > frame.shot.start && frame.at < frame.shot.start + frame.shot.seconds));
+  assert.ok(frameTimes(placeShots(Array.from({ length: 30 }, () => ({ ...shots[0] })))).length <= 40);
+
+  const notes = [
+    reviewNote({ number: 1, shot_seconds: 4, body: "Wrong dress" }),
+    reviewNote({ number: 2, target: "quieter" }),
+    reviewNote({ number: 3, scene_id: null }),
+    reviewNote({ number: 4, status: "dismissed" }),
+    reviewNote({ number: 5, target: "none" }),
+  ];
+  const sorted = sortNotes(notes);
+  assert.deepEqual([[...sorted.byScene.keys()], sorted.music.length, sorted.unplaced.length], [["s1"], 1, 1]);
+  assert.equal(sortNotes(notes, [2]).byScene.size, 0);
+  const text = shotCorrection(sorted.byScene.get("s1")!, [reviewNote({ body: "Keep the hat" })]);
+  assert.match(text, /second 4: Wrong dress[\s\S]*Keep the hat/);
+  assert.equal(nextMusicDb(0, notes.slice(1, 2)), -4);
+  assert.equal(nextMusicDb(-8, [reviewNote({ target: "music" })]), 0);
+});
+
+test("Exec note keeps only what it is sure about", () => {
+  const found = readExecNotes(
+    `{"notes": [
+      {"at": "0:12", "topic": "costume", "problem": "Her dress turns red.", "fix": "Sara wears the white dress.", "sure": true},
+      {"at": "0:14", "topic": "story", "problem": "Maybe slow", "fix": "", "sure": false},
+      {"at": "9:00", "topic": "edit", "problem": "After the end", "fix": "", "sure": true}]}`,
+    60,
+  );
+  assert.deepEqual(found.map((note) => [note.at, note.topic, note.target]), [[12, "costume", "shot"]]);
+});
+
+test("the co-pilot can only redo at a price the user has seen", () => {
+  assert.equal(priceWasShown("This costs $3.21. Shall I?", "$3.21"), true);
+  assert.equal(priceWasShown("This costs $3.215", "$3.21"), false);
+  assert.equal(priceWasShown(null, "$3.21"), false);
+});
+
+test("a redo that fails keeps the old clip", () => {
+  const item: RunItem = { sceneId: "s", title: "Door", takeId: "new", retried: true, redoOf: "old" };
+  assert.equal(keepOldVersion(item, "Refused."), true);
+  assert.equal(item.takeId, "old");
+  assert.equal(keepOldVersion(item, "Again"), false);
+  assert.match(keptMessage([item])!, /Door: Refused/);
+  assert.equal(keepOldVersion({ sceneId: "s", title: "", takeId: null, retried: false }, "x"), false);
+});
+
+test("notes become lessons that later episodes follow", () => {
+  const lesson = (patch: Partial<Lesson>): Lesson => ({
+    id: "a", user_id: "u", series_id: null, area: "shot", rule: "Keep faces lit.", times: 1, active: true, edited: false, ...patch,
+  });
+  const known = [lesson({}), lesson({ id: "b", series_id: "other", rule: "Only there" }), lesson({ id: "c", active: false })];
+  assert.deepEqual(pickLessons(known, "show", ["shot"]).map((item) => item.id), ["a"]);
+  assert.deepEqual(
+    readLessons(`{"lessons": [
+      {"same_as": 1, "area": "shot", "every_show": true, "rule": "Keep every face lit."},
+      {"same_as": null, "area": "music", "every_show": false, "rule": "Use krar."},
+      {"same_as": null, "area": "nonsense", "rule": "No"}]}`, known).map((item) => [item.id, item.area, item.everyShow]),
+    [["a", "shot", true], [null, "music", false]],
+  );
+  assert.equal(teaches({ author: "exec", status: "open" }), false);
+  assert.equal(teaches({ author: "exec", status: "dismissed" }), true);
+});
+
+test("episodes are numbered in names and downloads", () => {
+  assert.equal(episodeName({ sort_order: 0, title: "The Door" }), "EP_01 - The Door");
+  assert.equal(episodeName({ sort_order: 1, title: "EP_02 - The Door" }), "EP_02 - The Door");
+  assert.equal(episodeFileName({ sort_order: 9, title: "Who? Me/You" }), "EP_10 - Who MeYou.mp4");
 });

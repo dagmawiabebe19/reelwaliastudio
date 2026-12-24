@@ -22,6 +22,7 @@ import {
 } from "@/lib/episode-plan/plan";
 import { loadScript } from "@/lib/episode-plan/saved-script";
 import { toBible } from "@/lib/episode-plan/series";
+import { lessonRules } from "@/lib/review/lessons";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 
 /** Thinking and the script share this. */
@@ -103,15 +104,16 @@ Answer with one JSON object and nothing else:
 type Known = { people: string[]; places: string[] };
 
 /** Everything the writer should know about the show. */
-async function loadShow(seriesId: string | null, film: boolean) {
-  const [series, ingredients, memory, prior] = seriesId
+async function loadShow(userId: string, seriesId: string | null, film: boolean) {
+  const [series, ingredients, memory, prior, lessons] = seriesId
     ? await Promise.all([
         getSeries(seriesId),
         listIngredientsBySeries(seriesId),
         getSeriesMemoryMarkdown(seriesId),
         listPriorEpisodeSummaries(seriesId, 1_000_000),
+        lessonRules(userId, seriesId, ["story", "shot"]),
       ])
-    : [null, [], "", []];
+    : [null, [], "", [], await lessonRules(userId, null, ["story", "shot"])];
   const people = ingredients.filter((item) => item.kind === "character");
   const places = ingredients.filter((item) => item.kind === "location");
   const describe = (items: typeof ingredients) =>
@@ -124,6 +126,9 @@ async function loadShow(seriesId: string | null, film: boolean) {
     bible.look ? `The show's bible:\n${JSON.stringify(bible)}` : "The show has no bible yet.",
     series?.brief_markdown ? `Show notes:\n${series.brief_markdown.slice(0, 4000)}` : "",
     memory ? `What to remember:\n${memory.slice(0, 4000)}` : "",
+    lessons.length
+      ? `Lessons from the director's notes on past episodes. Follow every one that applies:\n${lessons.map((rule) => `- ${rule}`).join("\n")}`
+      : "",
     prior.length ? `Earlier episodes:\n${JSON.stringify(prior).slice(0, 6000)}` : "",
     `Existing cast:\n${describe(people)}`,
     `Existing places:\n${describe(places)}`,
@@ -224,7 +229,7 @@ export async function writeEpisodePlan(input: {
   film: boolean;
 }): Promise<{ plan: EpisodePlan; usd: number }> {
   const [{ context, known }, script] = await Promise.all([
-    loadShow(input.seriesId, input.film),
+    loadShow(input.userId, input.seriesId, input.film),
     input.seriesId ? loadScript(input.seriesId) : input.script,
   ]);
   const { answer, usd } = await askWriter({
@@ -254,7 +259,7 @@ export async function reviewEpisodePlan(input: {
   plan: unknown;
 }): Promise<{ plan: EpisodePlan; fixes: string[]; usd: number }> {
   const [{ context, known }, script] = await Promise.all([
-    loadShow(input.seriesId, input.film),
+    loadShow(input.userId, input.seriesId, input.film),
     input.seriesId ? loadScript(input.seriesId) : input.script,
   ]);
   const plan = normalizePlan(input.plan, known);

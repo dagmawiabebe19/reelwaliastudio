@@ -11,6 +11,7 @@ import {
   type StorageAssetRef,
 } from "@/lib/dashboard/episode-thumbnails";
 import { getThumbnailSignedUrl } from "@/lib/storage/signed-url";
+import { episodeName } from "@/lib/export/names";
 
 export type HomeRecentEpisode = {
   id: string;
@@ -49,6 +50,7 @@ function unwrapRelation<T>(value: T | T[] | null | undefined): T | null {
 type EpisodeRow = {
   id: string;
   title: string;
+  sort_order: number;
   updated_at: string;
   series_id: string;
   series:
@@ -74,7 +76,7 @@ export async function getHomeDashboardData(userId: string): Promise<HomeDashboar
     supabase
       .from("episodes")
       .select(
-        `id, title, updated_at, series_id,
+        `id, title, sort_order, updated_at, series_id,
         series!inner(
           id, title, thumbnail_asset_id,
           key_art:thumbnail_asset_id(bucket, storage_path, media_type),
@@ -205,7 +207,7 @@ export async function getHomeDashboardData(userId: string): Promise<HomeDashboar
     const thumb = thumbMap.get(row.id);
     return {
       id: row.id,
-      title: row.title,
+      title: episodeName(row),
       seriesId,
       seriesTitle,
       updatedAt: row.updated_at,

@@ -1,4 +1,5 @@
 import type { RunStatus } from "@/lib/episode-runs/decide";
+import type { ReviewStatus } from "@/lib/review/rules";
 
 /** What the episode page needs to show one clear next step. */
 export type MakeStatus = {
@@ -18,6 +19,8 @@ export type MakeStatus = {
   remakeUsd: number;
   /** Quality checks for the clips in use. */
   checks: { checking: number; done: number; remaking: string[]; notes: Array<{ title: string; problems: string[] }> };
+  /** Timecoded notes on the newest film. Null before there is one, or before the database update. */
+  review: ReviewStatus | null;
   problems: Array<{ title: string; reason: string }>;
   pictures: {
     costUsd: number;
@@ -34,6 +37,7 @@ export type NextStep =
   | "pictures"
   | "make"
   | "update"
+  | "noting"
   | "done";
 
 export function nextStep(status: MakeStatus): NextStep {
@@ -46,5 +50,6 @@ export function nextStep(status: MakeStatus): NextStep {
   }
   if (unfinished > 0) return "make";
   if (!status.film) return "make";
-  return status.film.outdated ? "update" : "done";
+  if (status.film.outdated) return "update";
+  return status.review?.exec === "checking" ? "noting" : "done";
 }

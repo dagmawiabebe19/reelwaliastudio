@@ -41,16 +41,21 @@ export async function getEpisode(id: string): Promise<Episode | null> {
 
 export async function createEpisode(seriesId: string, title: string, logline?: string): Promise<Episode> {
   const supabase = await getDbClient();
-  const { count } = await supabase
+  // After the last one, not a count: deleting an episode must not make two with the same number.
+  const { data: last, error: lastError } = await supabase
     .from("episodes")
-    .select("id", { count: "exact", head: true })
-    .eq("series_id", seriesId);
+    .select("sort_order")
+    .eq("series_id", seriesId)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (lastError) throw new Error(lastError.message);
 
   const payload: TablesInsert<"episodes"> = {
     series_id: seriesId,
     title,
     logline: logline ?? null,
-    sort_order: count ?? 0,
+    sort_order: last ? last.sort_order + 1 : 0,
   };
 
   const { data, error } = await supabase.from("episodes").insert(payload).select().single();

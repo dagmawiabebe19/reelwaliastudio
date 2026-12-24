@@ -3,7 +3,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ffmpeg } from "@/lib/film/ffmpeg";
-import { finalArgs, loudnessArgs, mixArgs, readLoudness, type MixTrack } from "@/lib/film/ffmpeg-args";
+import { finalArgs, loudnessArgs, mixArgs, musicCut, readLoudness, type MixTrack } from "@/lib/film/ffmpeg-args";
 import type { FilmFinishPlan } from "@/lib/film/sound-plan";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
 
@@ -12,21 +12,29 @@ export async function mixFilm(input: {
   folder: string;
   film: string;
   tracks: MixTrack[];
-  plan: Pick<FilmFinishPlan, "grade">;
-}): Promise<{ file: string; buffer: Buffer }> {
+  plan: Pick<FilmFinishPlan, "grade" | "musicDb">;
+}): Promise<{ file: string; buffer: Buffer; musicCutDb: number }> {
   const raw = probeMp4(await readFile(input.film));
   if (!raw.durationSeconds || !raw.width || !raw.height) throw new Error("The joined film can't be read.");
   const mix = path.join(input.folder, "mix.wav");
   const file = path.join(input.folder, "final.mp4");
-  await ffmpeg(
-    mixArgs({
-      film: input.film,
-      filmHasSound: raw.hasAudio,
-      tracks: input.tracks,
-      seconds: raw.durationSeconds,
-      output: mix,
-    }),
-  );
+  const wantedDb = input.plan.musicDb ?? 0;
+  const mixing = {
+    film: input.film,
+    filmHasSound: raw.hasAudio,
+    tracks: input.tracks,
+    seconds: raw.durationSeconds,
+    output: mix,
+  };
+  const stems = { voice: path.join(input.folder, "stem-voice.wav"), music: path.join(input.folder, "stem-music.wav") };
+  const compare = raw.hasAudio && input.tracks.some((track) => track.role === "music");
+  await ffmpeg(mixArgs({ ...mixing, musicDb: wantedDb, stems: compare ? stems : undefined }));
+  let musicCutDb = 0;
+  if (compare) {
+    const [voice, music] = await Promise.all([ffmpeg(loudnessArgs(stems.voice)), ffmpeg(loudnessArgs(stems.music))]);
+    musicCutDb = musicCut(voice, music, wantedDb);
+    if (musicCutDb) await ffmpeg(mixArgs({ ...mixing, musicDb: wantedDb - musicCutDb }));
+  }
   const loudness = readLoudness(await ffmpeg(loudnessArgs(mix)));
   await ffmpeg(
     finalArgs({
@@ -50,5 +58,5 @@ export async function mixFilm(input: {
     const after = readLoudness(await ffmpeg(loudnessArgs(file)));
     if (after === null || after < -26) throw new Error("The final mix came out too quiet.");
   }
-  return { file, buffer };
+  return { file, buffer, musicCutDb };
 }

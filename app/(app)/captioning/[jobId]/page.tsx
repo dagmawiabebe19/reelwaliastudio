@@ -79,7 +79,6 @@ export default async function CaptionJobPage({ params }: CaptionJobPageProps) {
         />
         <CaptionExportPanel
           jobId={job.id}
-          title={job.title}
           hasEnglish={englishCues.length > 0}
           readyLangs={readyLangs}
         />

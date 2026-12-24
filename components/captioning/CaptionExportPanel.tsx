@@ -6,14 +6,12 @@ import { SOURCE_LANG } from "@/lib/captioning/types";
 
 interface CaptionExportPanelProps {
   jobId: string;
-  title: string;
   hasEnglish: boolean;
   readyLangs: string[];
 }
 
 export function CaptionExportPanel({
   jobId,
-  title,
   hasEnglish,
   readyLangs,
 }: CaptionExportPanelProps) {
@@ -40,7 +38,7 @@ export function CaptionExportPanel({
       <a
         href={`/api/captioning/${jobId}/export`}
         className="studio-btn studio-btn-primary mt-4 inline-flex items-center gap-2"
-        download={`${title}-captions.zip`}
+        download
       >
         <Download className="h-4 w-4" />
         Download all captions (.zip)

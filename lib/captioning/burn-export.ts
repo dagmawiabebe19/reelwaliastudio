@@ -40,6 +40,8 @@ export function burnExportCreditReference(
 export function burnedExportDownloadFilename(input: {
   seriesSlug?: string | null;
   episodeSlug?: string | null;
+  /** "EP_01", first in the name so files sort in order. */
+  episodeCode?: string | null;
   jobTitle: string;
   lang: string;
   resolution?: string;
@@ -47,7 +49,8 @@ export function burnedExportDownloadFilename(input: {
   const series = slugify(input.seriesSlug || "series");
   const episode = slugify(input.episodeSlug || input.jobTitle || "episode");
   const res = input.resolution ?? BURN_EXPORT_RESOLUTION;
-  return `${series}_${episode}_${input.lang}_${res}_burned.mp4`;
+  const code = input.episodeCode ? `${input.episodeCode}_` : "";
+  return `${code}${series}_${episode}_${input.lang}_${res}_burned.mp4`;
 }
 
 function slugify(value: string): string {

@@ -10,6 +10,8 @@ import { getLatestRun } from "@/lib/episode-runs/store";
 import { planEpisodeRun } from "@/lib/episode-runs/start";
 import type { MakeStatus } from "@/lib/episode-runs/status";
 import { listChosenClips } from "@/lib/export/start-film";
+import { episodeFileName } from "@/lib/export/names";
+import { getReviewStatus } from "@/lib/review/status";
 import type { ClipCheck } from "@/lib/film/clip-review";
 import { getFinish } from "@/lib/film/store";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -62,7 +64,7 @@ export async function GET(
     if (film?.status === "ready" && film.asset_id) {
       const asset = await getAsset(film.asset_id);
       if (asset) {
-        const name = `${episode.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "episode"}.mp4`;
+        const name = episodeFileName(episode);
         const bucket = createAdminClient().storage.from(asset.bucket);
         const [watch, download] = await Promise.all([
           bucket.createSignedUrl(asset.storage_path, 3600),
@@ -81,8 +83,24 @@ export async function GET(
       }
     }
 
+    const review =
+      film?.status === "ready"
+        ? await getReviewStatus({ seriesId: episode.series_id, episodeId, exportId: film.id, chosen })
+        : null;
+
     const status: MakeStatus = {
-      run: run ? { status: run.status, message: run.message, createdAt: run.created_at } : null,
+      review,
+      run: run
+        ? {
+            status: run.status,
+            // Old news once a later version is ready.
+            message:
+              film?.status === "ready" && run.export_id !== film.id && film.created_at > run.created_at
+                ? null
+                : run.message,
+            createdAt: run.created_at,
+          }
+        : null,
       joining: film?.status === "pending",
       joinError: film?.status === "failed" ? film.error_message : null,
       finishing:

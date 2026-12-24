@@ -10,6 +10,9 @@ export type RunItem = {
   /** The first clip, kept in case the remake is no better. */
   fallbackTakeId?: string | null;
   error?: string | null;
+  /** The clip this redo replaces. It goes back in if the redo can't be made. */
+  redoOf?: string | null;
+  redoFailed?: string;
 };
 
 export type RunStatus = "making" | "joining" | "done" | "attention";
@@ -54,6 +57,27 @@ export function decideItem(
   const error = job?.last_error ?? take.error_message ?? "The video service could not make this clip.";
   if (job?.state === "failed" && !item.retried && canRetry(error)) return { state: "retry", error };
   return { state: "failed", error };
+}
+
+/** A redo that failed goes back to the clip it was replacing. Returns false when there is none. */
+export function keepOldVersion(item: RunItem, error: string | undefined): boolean {
+  if (!item.redoOf || item.redoFailed) return false;
+  Object.assign(item, {
+    takeId: item.redoOf,
+    redoFailed: error ?? "This clip could not be made.",
+    remade: true,
+    fallbackTakeId: null,
+  });
+  return true;
+}
+
+/** Shown on a finished redo when some shots kept the old version. */
+export function keptMessage(items: RunItem[]): string | null {
+  const kept = items.filter((item) => item.redoFailed);
+  if (!kept.length) return null;
+  return `The rest is new, but these kept the old version, and their notes are still open. ${kept
+    .map((item) => `${item.title}: ${item.redoFailed}`)
+    .join(" ")}`;
 }
 
 export function attentionMessage(failed: Array<{ title: string; error?: string }>): string {

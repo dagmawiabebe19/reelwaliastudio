@@ -20,7 +20,7 @@ export function ffmpeg(args: string[], timeoutMs = 150_000): Promise<string> {
       child.kill("SIGKILL");
     }, timeoutMs);
     child.stderr.on("data", (chunk) => {
-      log = (log + chunk).slice(-200_000);
+      log = (log + chunk).slice(-600_000);
     });
     child.on("error", (error) => {
       clearTimeout(timer);

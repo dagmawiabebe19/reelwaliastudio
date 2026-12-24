@@ -17,10 +17,12 @@ import { DeleteConfirmButton } from "@/components/ui/DeleteConfirmButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import type { OutlineEpisode } from "@/lib/episode-plan/series";
 import type { EpisodeStatus } from "@/lib/db/types";
+import { episodeName } from "@/lib/export/names";
 
 export type EpisodeCardData = {
   id: string;
   title: string;
+  sort_order: number;
   logline: string | null;
   status: EpisodeStatus;
   updated_at: string;
@@ -98,7 +100,7 @@ export function EpisodesSection({
                 href={`/series/${seriesId}/episodes/${ep.id}`}
                 className="focus-ring min-w-0 flex-1 px-4 py-3 hover:bg-surface-elevated"
               >
-                <span className="block truncate font-medium text-foreground">{ep.title}</span>
+                <span className="block truncate font-medium text-foreground">{episodeName(ep)}</span>
                 <span className="block truncate text-xs text-muted">
                   {ep.scene_count} {ep.scene_count === 1 ? "shot" : "shots"} · {formatDate(ep.updated_at)}
                 </span>
@@ -108,13 +110,13 @@ export function EpisodesSection({
                 variant="ghost"
                 onClick={() => toggleArchive(ep.id, ep.status)}
                 disabled={pending}
-                aria-label={`${ep.status === "active" ? "Archive" : "Restore"} ${ep.title}`}
+                aria-label={`${ep.status === "active" ? "Archive" : "Restore"} ${episodeName(ep)}`}
               >
                 {ep.status === "active" ? "Archive" : "Restore"}
               </Button>
               {showArchived ? (
                 <DeleteConfirmButton
-                  ariaLabel={`Delete episode ${ep.title}`}
+                  ariaLabel={`Delete episode ${episodeName(ep)}`}
                   className="!h-9 !w-9 !rounded-md !ring-1 !ring-border/60"
                   disabled={pending}
                   fetchPreview={() => getEpisodeDeletePreviewAction(ep.id, seriesId)}
@@ -134,7 +136,7 @@ export function EpisodesSection({
               <li key={episode.number} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-foreground">
-                    {episode.number}. {episode.title}
+                    {episodeName({ sort_order: episode.number - 1, title: episode.title })}
                   </p>
                   <p className="text-sm text-muted">{episode.logline}</p>
                 </div>

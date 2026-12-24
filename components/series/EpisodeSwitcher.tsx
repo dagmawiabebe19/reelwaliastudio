@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import type { Episode } from "@/lib/db/types";
 import { ICON_MD, ICON_STROKE } from "@/components/ui/icon";
+import { episodeName } from "@/lib/export/names";
 
 interface EpisodeSwitcherProps {
   seriesId: string;
@@ -19,9 +20,9 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
     return (
       <p
         className="studio-column-heading-sm truncate font-display text-foreground"
-        title={current?.title ?? "Episode"}
+        title={current ? episodeName(current) : "Episode"}
       >
-        {current?.title ?? "Episode"}
+        {current ? episodeName(current) : "Episode"}
       </p>
     );
   }
@@ -51,7 +52,7 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
           <optgroup label="Episodes">
             {active.map((ep) => (
               <option key={ep.id} value={ep.id}>
-                {ep.title}
+                {episodeName(ep)}
               </option>
             ))}
           </optgroup>
@@ -60,7 +61,7 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
           <optgroup label="Archived">
             {archived.map((ep) => (
               <option key={ep.id} value={ep.id}>
-                {ep.title}
+                {episodeName(ep)}
               </option>
             ))}
           </optgroup>
@@ -68,7 +69,7 @@ export function EpisodeSwitcher({ seriesId, episodeId, episodes }: EpisodeSwitch
         {active.length === 0 && archived.length === 0
           ? ordered.map((ep) => (
               <option key={ep.id} value={ep.id}>
-                {ep.title}
+                {episodeName(ep)}
               </option>
             ))
           : null}

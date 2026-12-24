@@ -79,12 +79,19 @@ export async function getEpisodeSpendUsd(episodeId: string): Promise<number> {
     ...(sceneIds.length ? [jobs().eq("kind", "take").in("params->>sceneId", sceneIds)] : []),
     jobs().eq("kind", "sound").eq("params->>episodeId", episodeId),
   ]);
+  const reviews = await db.from("film_reviews").select("cost_usd").eq("episode_id", episodeId);
+  if (reviews.error && !isMissingTable(reviews.error)) {
+    throw new Error(`Could not check this episode's spending: ${reviews.error.message}`);
+  }
+  const reviewUsd = (reviews.data ?? []).reduce((sum, row) => sum + Number(row.cost_usd), 0);
   for (const { error } of results) {
     if (!error) continue;
     if (isMissingTable(error)) return 0;
     throw new Error(`Could not check this episode's spending: ${error.message}`);
   }
-  return results.flatMap((result) => result.data ?? []).reduce((sum, job) => sum + Number(job.actual_usd ?? job.estimate_usd), 0);
+  return results
+    .flatMap((result) => result.data ?? [])
+    .reduce((sum, job) => sum + Number(job.actual_usd ?? job.estimate_usd), reviewUsd);
 }
 
 export class SpendLimitError extends Error {}
