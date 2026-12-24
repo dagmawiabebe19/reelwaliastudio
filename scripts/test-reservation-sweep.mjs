@@ -10,6 +10,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createJiti } from "jiti";
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { requireLocalDatabase } from "./require-local-database.mjs";
 import { randomUUID } from "crypto";
 
 function loadEnvLocal() {
@@ -70,6 +71,7 @@ async function isOpen(admin, reservationId) {
 }
 
 loadEnvLocal();
+requireLocalDatabase();
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
