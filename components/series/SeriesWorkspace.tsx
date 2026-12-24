@@ -7,6 +7,7 @@ import { useRegisterCopilotContext } from "@/components/copilot/CopilotWorkspace
 import { OrientationToggle } from "@/components/series/OrientationToggle";
 import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
+import { ArtworkPanel } from "@/components/series/ArtworkPanel";
 import { KeyArtSection } from "@/components/series/KeyArtSection";
 import { ScreenplaySection, type ScreenplayCardData } from "@/components/series/ScreenplaySection";
 import { IngredientsSection } from "@/components/series/ingredients/IngredientsSection";
@@ -21,11 +22,12 @@ import type { CharacterSheetCardData, EpisodeOption, IngredientCardData } from "
 import { SeriesReferenceStylePanel } from "@/components/series/SeriesReferenceStylePanel";
 import type { Json } from "@/lib/db/database.types";
 
-type Tab = "episodes" | "cast" | "settings";
+type Tab = "episodes" | "cast" | "poster" | "settings";
 
 const TAB_LABELS: Record<Tab, string> = {
   episodes: "Episodes",
   cast: "Cast and places",
+  poster: "Poster and banner",
   settings: "Settings",
 };
 
@@ -214,6 +216,17 @@ export function SeriesWorkspace({
         />
       ) : null}
 
+      {tab === "poster" ? (
+        <div className="space-y-4">
+          <ArtworkPanel seriesId={series.id} title={series.title} pictures={keyArtPickableIngredients} />
+          <KeyArtSection
+            seriesId={series.id}
+            keyArtUrl={keyArtUrl}
+            pickableIngredients={keyArtPickableIngredients}
+          />
+        </div>
+      ) : null}
+
       {tab === "settings" ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
@@ -233,13 +246,6 @@ export function SeriesWorkspace({
           </Fold>
           <Fold title="Story facts to remember">
             <SeriesMemoryEditor seriesId={series.id} initialMarkdown={series.memory_markdown} />
-          </Fold>
-          <Fold title="Poster">
-            <KeyArtSection
-              seriesId={series.id}
-              keyArtUrl={keyArtUrl}
-              pickableIngredients={keyArtPickableIngredients}
-            />
           </Fold>
           <Fold title="Full screenplay">
             <ScreenplaySection seriesId={series.id} screenplay={screenplay} />

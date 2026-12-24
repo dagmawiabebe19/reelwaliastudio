@@ -31,7 +31,10 @@ const nextConfig: NextConfig = {
   },
   // The video editor is a large program, so only the route that uses it carries it.
   serverExternalPackages: ["ffmpeg-static"],
-  outputFileTracingIncludes: { "/api/cron/film": ["./node_modules/ffmpeg-static/ffmpeg"] },
+  outputFileTracingIncludes: {
+    "/api/cron/film": ["./node_modules/ffmpeg-static/ffmpeg"],
+    "/api/series/[[]id]/artwork": ["./assets/fonts/*.ttf"],
+  },
   async headers() {
     return [
       {

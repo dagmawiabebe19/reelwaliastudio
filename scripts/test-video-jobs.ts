@@ -1,4 +1,7 @@
 /** Video job tests. Everything is mocked: no network, no database, no cost. */
+import { readFileSync } from "node:fs";
+import { readFont } from "@/lib/artwork/font";
+import { ART_USD, artFileName, artUsd, bannerPrompt, fitTitle, posterPrompt, readArtRequest, TITLE_BOX } from "@/lib/artwork/rules";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -1050,4 +1053,52 @@ test("episodes are numbered in names and downloads", () => {
   assert.equal(episodeName({ sort_order: 0, title: "The Door" }), "EP_01 - The Door");
   assert.equal(episodeName({ sort_order: 1, title: "EP_02 - The Door" }), "EP_02 - The Door");
   assert.equal(episodeFileName({ sort_order: 9, title: "Who? Me/You" }), "EP_10 - Who MeYou.mp4");
+});
+
+test("poster titles always fit, and tiny words are not left alone", () => {
+  for (const file of ["anton", "playfair", "cinzel", "montserrat"]) {
+    const width = readFont(readFileSync(`assets/fonts/${file}.ttf`));
+    const ethiopic = readFont(readFileSync("assets/fonts/ethiopic.ttf"));
+    const measure = (text: string) =>
+      [...text].reduce((sum, letter) => {
+        const wide = width(letter.codePointAt(0)!) ?? ethiopic(letter.codePointAt(0)!);
+        assert.ok(wide, `${file} cannot draw ${letter}`);
+        return sum + wide;
+      }, 0);
+    for (const box of Object.values(TITLE_BOX)) {
+      for (const title of ["Westlands 2", "It", "Café Señor", "ፍቅር እስከ መቃብር", "Supercalifragilisticexpialidocious", "The Unforgettable Adventures of an Extraordinary Family From Addis"]) {
+        const { lines, size } = fitTitle(title, measure, box, 1.1);
+        assert.equal(lines.join(" "), title);
+        assert.ok(size > 20 && lines.length <= box.lines);
+        assert.ok(Math.max(...lines.map(measure)) * size <= box.width + 1 && lines.length * size * 1.1 <= box.height + 1);
+      }
+      assert.deepEqual(fitTitle("Westlands 2", measure, box, 1.1).lines, ["Westlands 2"]);
+    }
+  }
+});
+
+test("poster and banner share one cast and never ask the AI for words", () => {
+  const brief = {
+    title: "Secret Title", story: "A ring.", look: "Teal.", ideas: "Rain",
+    people: [{ name: "Zuri", description: "28", outfit: "Red gown" }, { name: "Kevin", description: "32", outfit: "" }],
+    places: [{ name: "Terrace", description: "Rooftop" }],
+  };
+  const poster = posterPrompt(brief);
+  assert.match(poster, /Picture 2 is Kevin/);
+  assert.match(poster, /Picture 3 is the place Terrace/);
+  assert.match(bannerPrompt(brief), /picture 2 is Zuri, picture 3 is Kevin/);
+  for (const prompt of [poster, bannerPrompt(brief)]) {
+    assert.doesNotMatch(prompt, /Secret Title/);
+    assert.match(prompt, /no text at all/);
+    assert.match(prompt, /Rain/);
+  }
+  assert.equal(readArtRequest({ step: "everything" }), null);
+  assert.deepEqual(readArtRequest({ step: "title", style: "nonsense" }), { step: "title", style: "bold" });
+  assert.equal(artFileName("Who? Me", "banner", false), "Who Me - Banner (no title).png");
+});
+
+test("a poster is charged at its real price", () => {
+  const usd = artUsd({ output_tokens: 5500, input_tokens_details: { image_tokens: 5000, text_tokens: 1000 } });
+  assert.ok(Math.abs(usd - 0.21) < 1e-9);
+  assert.equal(artUsd(undefined), ART_USD);
 });

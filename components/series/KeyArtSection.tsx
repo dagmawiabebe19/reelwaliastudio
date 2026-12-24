@@ -44,9 +44,9 @@ export function KeyArtSection({
     <section className="rounded-lg border border-border bg-surface p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="font-display text-lg text-foreground">Key art</h2>
+          <h2 className="font-display text-lg text-foreground">Show picture</h2>
           <p className="mt-1 text-sm text-muted">
-            Series poster or cover — used in lists and exports.
+            The picture used for this series in your lists. A new poster is used here automatically, or upload your own.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -75,7 +75,7 @@ export function KeyArtSection({
               type="button"
               disabled={pending}
               onClick={() => {
-                if (!window.confirm("Remove key art from this series?")) return;
+                if (!window.confirm("Remove this picture from the series lists?")) return;
                 startTransition(async () => {
                   const result = await clearKeyArtAction(seriesId);
                   if (result.error) setError(result.error);
@@ -102,19 +102,19 @@ export function KeyArtSection({
         }}
       />
 
-      <div className="mt-4 aspect-video max-w-xs overflow-hidden rounded-md border border-border bg-background">
+      <div className="mt-4 aspect-[2/3] max-w-40 overflow-hidden rounded-md border border-border bg-background">
         {keyArtUrl ? (
           <Image
             src={keyArtUrl}
             alt="Series key art"
-            width={400}
-            height={225}
+            width={320}
+            height={480}
             className="size-full object-cover"
             unoptimized
           />
         ) : (
           <div className="flex size-full items-center justify-center text-sm text-muted">
-            No key art yet
+            No picture yet
           </div>
         )}
       </div>
