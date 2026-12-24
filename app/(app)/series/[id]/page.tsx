@@ -14,7 +14,7 @@ import {
   buildProductionLibraryData,
 } from "@/lib/production/library-data";
 import { resolveSeriesKeyArtUrl } from "@/lib/dashboard/home-data";
-import { toBible } from "@/lib/episode-plan/series";
+import { isHiddenShow, toBible } from "@/lib/episode-plan/series";
 import { resolveAssetUrls } from "@/lib/storage/resolve-urls";
 import { listScreenplayScenes, queryScreenplayBySeries } from "@/lib/db/screenplays";
 import { buildScreenplayDigest, formatScreenplayDigestForCopilot } from "@/lib/screenplay/digest";
@@ -212,6 +212,7 @@ export default async function SeriesPage({ params }: SeriesPageProps) {
         }}
         outline={toBible(series.bible).outline}
         synopsis={toBible(series.bible).synopsis}
+        hidden={isHiddenShow(series)}
         stats={{ episodeCount: stats.episodeCount }}
         counts={counts}
         ingredients={ingredients}

@@ -84,6 +84,8 @@ export async function getHomeDashboardData(userId: string): Promise<HomeDashboar
         )`,
       )
       .eq("series.projects.owner_id", userId)
+      // Shows that are put away stay out of Continue.
+      .or("bible->>hidden.is.null,bible->>hidden.neq.true", { referencedTable: "series" })
       .order("updated_at", { ascending: false })
       .limit(5),
     supabase

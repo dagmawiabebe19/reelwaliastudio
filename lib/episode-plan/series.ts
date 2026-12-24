@@ -11,6 +11,8 @@ export type SeriesBible = {
   music: string;
   sound: string;
   outline: OutlineEpisode[];
+  /** Put away: left out of the home page and show lists. Nothing is deleted. */
+  hidden?: boolean;
 };
 
 export const EMPTY_BIBLE: SeriesBible = { synopsis: "", look: "", grade: "natural", music: "", sound: "", outline: [] };
@@ -20,6 +22,8 @@ export { GRADES };
 
 const text = (value: unknown, max: number) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+export const isHiddenShow = (show: { bible?: unknown }) => toBible(show.bible).hidden === true;
 
 /** Clean untrusted input: the database, the AI's answer, or the page's edited copy. */
 export function toBible(raw: unknown): SeriesBible {
@@ -34,5 +38,6 @@ export function toBible(raw: unknown): SeriesBible {
       .slice(0, MAX_OUTLINE)
       .map((item) => ({ title: text(item?.title, 120), logline: text(item?.logline, 400) }))
       .filter((item) => item.title || item.logline),
+    ...(input.hidden === true ? { hidden: true } : {}),
   };
 }

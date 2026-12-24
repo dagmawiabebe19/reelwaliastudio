@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { getProject } from "@/lib/db/projects";
 import { listSeriesByProject } from "@/lib/db/series";
+import { isHiddenShow } from "@/lib/episode-plan/series";
 
 interface ProjectDetailPageProps {
   params: Promise<{ id: string }>;
@@ -13,8 +14,9 @@ interface ProjectDetailPageProps {
 
 export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
   const { id } = await params;
-  const [project, series] = await Promise.all([getProject(id), listSeriesByProject(id)]);
+  const [project, every] = await Promise.all([getProject(id), listSeriesByProject(id)]);
   if (!project) notFound();
+  const series = every.filter((show) => !isHiddenShow(show));
   const posters = await getShowPosters(series.map((item) => item.id)).catch(
     () => new Map<string, string>(),
   );

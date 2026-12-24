@@ -8,6 +8,7 @@ import { OrientationToggle } from "@/components/series/OrientationToggle";
 import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
 import { ArtworkPanel } from "@/components/series/ArtworkPanel";
+import { HideShowButton } from "@/components/series/HideShowButton";
 import { SeriesSynopsis } from "@/components/series/SeriesSynopsis";
 import { KeyArtSection } from "@/components/series/KeyArtSection";
 import { ScreenplaySection, type ScreenplayCardData } from "@/components/series/ScreenplaySection";
@@ -46,6 +47,7 @@ interface SeriesWorkspaceProps {
   };
   outline: OutlineEpisode[];
   synopsis: string;
+  hidden: boolean;
   stats: {
     episodeCount: number;
   };
@@ -84,6 +86,7 @@ export function SeriesWorkspace({
   series,
   outline,
   synopsis,
+  hidden,
   stats,
   counts,
   ingredients,
@@ -173,12 +176,15 @@ export function SeriesWorkspace({
     <section>
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-3xl tracking-tight text-foreground">{series.title}</h1>
-        <Link
-          href={`/new?series=${series.id}`}
-          className="focus-ring studio-btn studio-btn-primary"
-        >
-          New episode
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <HideShowButton seriesId={series.id} hidden={hidden} />
+          <Link
+            href={`/new?series=${series.id}`}
+            className="focus-ring studio-btn studio-btn-primary"
+          >
+            New episode
+          </Link>
+        </div>
       </header>
 
       <SeriesSynopsis key={synopsis} seriesId={series.id} initial={synopsis} />

@@ -186,6 +186,20 @@ export async function updateSeriesSynopsisAction(seriesId: string, synopsis: str
   }
 }
 
+/** Put a show away, or bring it back. Never deletes anything. */
+export async function setShowHiddenAction(seriesId: string, hidden: boolean) {
+  try {
+    await verifySeriesOwnership(seriesId);
+    const series = await getSeries(seriesId);
+    if (!series) return { error: "Show not found." };
+    await updateSeries(seriesId, { bible: toBible({ ...toBible(series.bible), hidden: hidden === true }) });
+    revalidatePath("/", "layout");
+    return { error: null };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not change this show." };
+  }
+}
+
 export async function updateSeriesMemoryAction(seriesId: string, memoryMarkdown: string) {
   try {
     await updateSeriesMemoryMarkdown(seriesId, memoryMarkdown);
