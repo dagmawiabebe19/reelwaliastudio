@@ -1,8 +1,8 @@
 import "server-only";
 
 import { isMissingTable } from "@/lib/credits/limits";
-import type { FoundNote, NoteTarget, PlacedShot, ReviewNote } from "@/lib/review/rules";
-import { shotAt } from "@/lib/review/rules";
+import type { FoundNote, NoteTarget, NoteTopic, PlacedShot, ReviewNote } from "@/lib/review/rules";
+import { clipSecond, shotAt } from "@/lib/review/rules";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const REVIEW_SETUP_MESSAGE =
@@ -20,6 +20,16 @@ type DbError = { message: string; code?: string } | null;
 function check(error: DbError): void {
   if (error) throw new Error(isMissingTable(error) ? REVIEW_SETUP_MESSAGE : error.message);
 }
+
+/** An edit note is saved as a reminder about the edit, so it needs no database update. */
+const toDb = (target: NoteTarget, topic: NoteTopic | null) =>
+  target === "edit" ? { target: "none" as const, topic: "edit" as const } : { target, topic: topic === "edit" && target === "none" ? null : topic };
+const fromDb = (note: ReviewNote): ReviewNote => ({
+  ...note,
+  target: note.target === "none" && note.topic === "edit" ? "edit" : note.target,
+  at_seconds: Number(note.at_seconds),
+  shot_seconds: Number(note.shot_seconds),
+});
 
 /** False until the migration has run. Everything else in the Studio still works. */
 export async function reviewsReady(): Promise<boolean> {
@@ -73,11 +83,7 @@ export async function listNotes(episodeId: string): Promise<ReviewNote[]> {
     .order("at_seconds")
     .order("number");
   check(error);
-  return ((data ?? []) as ReviewNote[]).map((note) => ({
-    ...note,
-    at_seconds: Number(note.at_seconds),
-    shot_seconds: Number(note.shot_seconds),
-  }));
+  return ((data ?? []) as ReviewNote[]).map(fromDb);
 }
 
 export async function addNotes(input: {
@@ -106,15 +112,14 @@ export async function addNotes(input: {
         return {
           episode_id: input.episodeId,
           export_id: input.exportId,
-          scene_id: shot?.sceneId ?? null,
+          scene_id: shot?.sceneId || null,
           number: first + index,
           author: input.author,
           at_seconds: note.at,
-          shot_seconds: shot ? Math.max(0, note.at - shot.start) : 0,
+          shot_seconds: shot ? clipSecond(shot, note.at) : 0,
           body: note.body,
           fix: note.fix,
-          target: note.target,
-          topic: note.topic ?? null,
+          ...toDb(note.target, note.topic ?? null),
         };
       }),
     );
@@ -140,11 +145,11 @@ export async function dropOldExecNotes(episodeId: string, exportId: string): Pro
 export async function changeNote(
   episodeId: string,
   noteId: string,
-  patch: { body?: string; fix?: null; target?: NoteTarget; status?: "open" | "dismissed" },
+  { target, ...patch }: { body?: string; fix?: string | null; target?: NoteTarget; status?: "open" | "dismissed" },
 ): Promise<void> {
   const { data, error } = await createAdminClient()
     .from("review_notes")
-    .update(patch)
+    .update({ ...patch, ...(target === "edit" || target === "none" ? toDb(target, null) : target ? { target } : {}) })
     .eq("id", noteId)
     .eq("episode_id", episodeId)
     .neq("status", "redoing")
@@ -182,7 +187,7 @@ export async function claimNotes(runId: string, noteIds: string[]): Promise<void
 export async function settleNotes(
   runId: string,
   to: "redone" | "open",
-  only: { target?: NoteTarget; sceneIds?: string[] } = {},
+  only: { target?: Exclude<NoteTarget, "none">; sceneIds?: string[] } = {},
 ): Promise<void> {
   if (only.sceneIds && !only.sceneIds.length) return;
   let query = createAdminClient()
@@ -190,21 +195,21 @@ export async function settleNotes(
     .update({ status: to })
     .eq("run_id", runId)
     .eq("status", "redoing");
-  if (only.target) query = query.eq("target", only.target);
+  if (only.target) query = query.eq("target", toDb(only.target, null).target);
   if (only.sceneIds) query = query.in("scene_id", only.sceneIds);
   const { error } = await query;
   if (error && !isMissingTable(error)) throw new Error(error.message);
 }
 
-/** Music notes the redo in progress has to follow. */
-export async function musicNotesInUse(episodeId: string): Promise<ReviewNote[]> {
+/** Notes for the edit and the music that the redo in progress has to follow. */
+export async function filmNotesInUse(episodeId: string): Promise<ReviewNote[]> {
   const { data, error } = await createAdminClient()
     .from("review_notes")
     .select("*")
     .eq("episode_id", episodeId)
     .eq("status", "redoing")
-    .in("target", ["music", "quieter", "louder"]);
+    .neq("target", "shot");
   if (error && isMissingTable(error)) return [];
   check(error);
-  return (data ?? []) as ReviewNote[];
+  return ((data ?? []) as ReviewNote[]).map(fromDb);
 }

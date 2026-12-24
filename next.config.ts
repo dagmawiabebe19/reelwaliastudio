@@ -23,6 +23,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Lets a page that was left open notice a new release.
+  env: { STUDIO_VERSION: process.env.VERCEL_GIT_COMMIT_SHA ?? "" },
   experimental: {
     // Going back to a page you just saw is instant. Saving anything still refreshes it.
     staleTimes: { dynamic: 30 },

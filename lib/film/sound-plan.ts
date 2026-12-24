@@ -1,4 +1,5 @@
 import { mentionsName } from "@/lib/production/name-match";
+import type { CutPiece, FilmCut } from "@/lib/film/edit-rules";
 import type { FilmShot } from "@/lib/review/rules";
 
 /** Pure rules for an episode's score, room sound and colour. No network, no database. */
@@ -16,12 +17,32 @@ export const toGrade = (value: unknown): Grade =>
 
 export type SoundRole = "music" | "ambience";
 export type SoundCue = { role: SoundRole; prompt: string; startSeconds: number; seconds: number };
+export type FilmBrief = {
+  title: string;
+  logline: string | null;
+  grade: Grade;
+  music: string;
+  sound: string;
+  places: Array<{ name: string; description: string | null }>;
+  clips: Array<{ title: string; prompt: string; seconds: number }>;
+  /** Corrections and past lessons for the composer. They come first so they are never cut off. */
+  musicNotes?: string[];
+};
 export type FilmFinishPlan = {
   grade: Grade;
   clipSeconds: number[];
   cues: SoundCue[];
   /** Which shot is where in this film, so a timecoded note finds its shot. */
   shots?: FilmShot[];
+  /** What the film is about, so the edit and the score after it can be planned again. */
+  brief?: FilmBrief;
+  /** The director's notes and past lessons for the editor. */
+  editNotes?: string[];
+  /** Notes asked for another edit, so the last one is not used again. */
+  newEdit?: boolean;
+  /** The finished edit. Missing means the clips are simply joined. */
+  cut?: FilmCut;
+  editUsd?: number;
   /** The user asked for different music, so the old track is not used again. */
   newMusic?: boolean;
   /** Louder or quieter than usual, from the user's notes. */
@@ -48,22 +69,15 @@ export function soundUsd(seconds: number): number {
 }
 
 /** One score for the whole film, plus room sound that runs unbroken across cuts in the same place. */
-export function planFilmFinish(input: {
-  title: string;
-  logline: string | null;
-  grade: Grade;
-  music: string;
-  sound: string;
-  places: Array<{ name: string; description: string | null }>;
-  clips: Array<{ title: string; prompt: string; seconds: number }>;
-  /** Corrections and past lessons for the composer. They come first so they are never cut off. */
-  musicNotes?: string[];
-}): FilmFinishPlan {
+export function planFilmFinish(input: FilmBrief): FilmFinishPlan {
   const blocks: Array<{ place: string; start: number; seconds: number }> = [];
   const beats: string[] = [];
   let at = 0;
+  let lastTitle: string | null = null;
   for (const clip of input.clips) {
-    beats.push(`${Math.round(at)}s ${clip.title}`);
+    // After the edit one clip can be several pieces in a row. That is still one moment.
+    if (clip.title !== lastTitle) beats.push(`${Math.round(at)}s ${clip.title}`);
+    lastTitle = clip.title;
     // The longest matching name wins, so "Kitchen Door" is not mistaken for "Kitchen".
     const found = input.places
       .filter((place) => mentionsName(clip.prompt, place.name))
@@ -110,7 +124,27 @@ export function planFilmFinish(input: {
         .slice(0, 1000),
     };
   });
-  return { grade: input.grade, clipSeconds: input.clips.map((clip) => clip.seconds), cues: [music, ...ambience] };
+  return { grade: input.grade, clipSeconds: input.clips.map((clip) => clip.seconds), cues: [music, ...ambience], brief: input };
+}
+
+/** The plan after the edit: the score follows the new cuts, and every shot is where the edit put it. */
+export function planAfterEdit(plan: FilmFinishPlan, cut: { pieces: CutPiece[] }, clips: Array<{ start: number }>) {
+  const { brief, shots } = plan;
+  if (!brief || !shots) throw new Error("This film was planned before edits existed.");
+  const pieces = cut.pieces.map((piece) => ({ ...piece, seconds: piece.to - piece.from }));
+  const { clipSeconds, cues } = planFilmFinish({
+    ...brief,
+    clips: pieces.map((piece) => ({ ...brief.clips[piece.clip], seconds: piece.seconds })),
+  });
+  return {
+    clipSeconds,
+    cues,
+    shots: pieces.map((piece): FilmShot => ({
+      ...shots[piece.clip],
+      seconds: piece.seconds,
+      from: piece.from - clips[piece.clip].start,
+    })),
+  };
 }
 
 /** The same cut lengths mean the old score still lines up, so nothing new is bought. */

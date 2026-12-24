@@ -1,8 +1,7 @@
 /** Pure rules for review notes and Exec note. No network, no database. */
-import { sameTiming } from "@/lib/film/sound-plan";
 
-/** What a redo changes. quieter and louder only mix again, with the same music. */
-export const NOTE_TARGETS = ["shot", "music", "quieter", "louder", "none"] as const;
+/** What a redo changes. edit cuts the same clips again. quieter and louder only mix again, with the same music. */
+export const NOTE_TARGETS = ["shot", "edit", "music", "quieter", "louder", "none"] as const;
 export type NoteTarget = (typeof NOTE_TARGETS)[number];
 export const NOTE_TOPICS = ["story", "costume", "dialogue", "cast", "place", "picture", "edit", "sound"] as const;
 export type NoteTopic = (typeof NOTE_TOPICS)[number];
@@ -24,8 +23,15 @@ export type ReviewNote = {
   status: NoteStatus;
 };
 
-/** One shot as it sits in the finished film. */
-export type FilmShot = { sceneId: string; takeId: string; title: string; seconds: number };
+/** One piece of a shot as it sits in the finished film. The edit can use several pieces of one shot. */
+export type FilmShot = {
+  sceneId: string;
+  takeId: string;
+  title: string;
+  seconds: number;
+  /** Where this piece starts inside its clip. */
+  from?: number;
+};
 export type PlacedShot = FilmShot & { start: number };
 
 /** The most Exec note should cost for one episode. Typical is about $0.20. */
@@ -61,14 +67,33 @@ export function shotAt(shots: PlacedShot[], seconds: number): PlacedShot | null 
   return shots.findLast((shot) => seconds >= shot.start - 0.001) ?? null;
 }
 
-/** Films joined before shots were saved can still be matched when the cut is unchanged. */
-export function shotsForFilm(
-  saved: FilmShot[] | undefined,
-  clipSeconds: number[] | undefined,
-  chosen: FilmShot[],
-): PlacedShot[] {
-  if (saved?.length) return placeShots(saved);
-  return clipSeconds && sameTiming(clipSeconds, chosen.map((shot) => shot.seconds)) ? placeShots(chosen) : [];
+/** Seconds into the clip itself, whatever the edit left out before it. */
+export function clipSecond(shot: PlacedShot, at: number): number {
+  return Math.max(0, at - shot.start) + (shot.from ?? 0);
+}
+
+/** Where a moment of a clip is in this film. Moments the edit left out point at the nearest piece. */
+export function findMoment(shots: PlacedShot[], sceneId: string | null, second: number): number | null {
+  const pieces = shots.filter((shot) => shot.sceneId && shot.sceneId === sceneId);
+  if (!pieces.length) return null;
+  const spots = pieces.map((shot) => {
+    const inside = Math.min(Math.max(0, second - (shot.from ?? 0)), Math.max(0, shot.seconds - 0.1));
+    return { at: shot.start + inside, off: Math.abs((shot.from ?? 0) + inside - second) };
+  });
+  return spots.reduce((best, spot) => (spot.off < best.off ? spot : best)).at;
+}
+
+const GUESSES: Array<[NoteTarget, RegExp]> = [
+  ["quieter", /\b(music|score|soundtrack)\b.*\b(too loud|overpower\w*|drown\w*)\b|\b(lower|reduce|quieter|soften|less|turn down)\b.*\b(music|score|soundtrack)\b|\bturn (the )?(music|score) down\b/],
+  ["louder", /\bcan(no|')t hear\b.*\b(music|score|soundtrack)\b|\b(music|score|soundtrack)\b.*\b(too (quiet|low|soft)|can(no|')t hear)\b|\b(raise|louder|turn up)\b.*\b(music|score|soundtrack)\b|\bturn (the )?(music|score) up\b/],
+  ["music", /\b(different|new|change|another|wrong|replace)\b.*\b(music|score|soundtrack|song)\b|\b(music|score|soundtrack|song)\b.*\b(wrong|doesn't fit|does not fit|change)\b/],
+  ["edit", /\b(repeat(s|ed|ing)?|twice|again and again|duplicate\w*|too long|too slow|drags?|dragging|trim|shorten|cut (this|that|it|out|to|sooner|earlier|the)|re-?cut|jump cut|pacing|same (shot|scene|segment|clip)|both (versions|segments|shots|clips)|re-?order|out of order|dead air|editing|remove this)\b/],
+];
+
+/** What a note most likely asks for, when you don't choose. Remaking a shot costs the most, so clear words decide first. */
+export function guessTarget(body: string): NoteTarget {
+  const text = body.toLowerCase().replace(/’/g, "'");
+  return GUESSES.find(([, pattern]) => pattern.test(text))?.[0] ?? "shot";
 }
 
 /** About one picture every three seconds. The first and last of each shot sit just inside the cuts, so shots can be compared. */
@@ -106,7 +131,7 @@ export function readExecNotes(answer: string, seconds: number): FoundNote[] {
       if (!note || note.sure !== true || at === null || at > seconds + 1 || !body) return [];
       const fix = typeof note.fix === "string" && note.fix.trim() ? note.fix.trim().slice(0, 400) : null;
       const topic = NOTE_TOPICS.find((name) => name === note.topic) ?? null;
-      return [{ at: Math.min(at, seconds), body, fix, target: "shot", topic }];
+      return [{ at: Math.min(at, seconds), body, fix, target: note.redo === "edit" ? "edit" : "shot", topic }];
     })
     .slice(0, MAX_NOTES);
 }
@@ -176,7 +201,13 @@ export function sortNotes(notes: ReviewNote[], only?: number[]) {
     if (note.scene_id) byScene.set(note.scene_id, [...(byScene.get(note.scene_id) ?? []), note]);
     else unplaced.push(note);
   }
-  return { open, byScene, unplaced, music: open.filter((note) => ["music", "quieter", "louder"].includes(note.target)) };
+  return {
+    open,
+    byScene,
+    unplaced,
+    edit: open.filter((note) => note.target === "edit"),
+    music: open.filter((note) => ["music", "quieter", "louder"].includes(note.target)),
+  };
 }
 
 const STEP_DB = 4;
@@ -214,13 +245,13 @@ export type RedoView = {
   /** Notes this redo would use. */
   numbers: number[];
   shots: string[];
+  /** The clips are cut together again. */
+  edit: boolean;
   /** New music. */
   music: boolean;
   /** Same music, mixed again at another volume. */
   volume: "quieter" | "louder" | null;
   usd: number;
-  /** Only charged if a remade shot comes back a different length and the music must be made again. */
-  maybeUsd: number;
   problems: string[];
 };
 
@@ -229,6 +260,8 @@ export type ReviewStatus = {
   execUsd: number;
   /** How far the music was turned down by itself to keep the voices clear. */
   musicCutDb: number;
+  /** What the editor did. Null when the clips were simply joined. */
+  edit: { summary: string; seconds: number; sourceSeconds: number } | null;
   notes: NoteView[];
   redo: RedoView | null;
 };

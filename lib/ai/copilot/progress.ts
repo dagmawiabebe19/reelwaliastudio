@@ -70,6 +70,8 @@ export function formatToolDoneSummary(name: string, result: Record<string, unkno
     }
     case "get_review_notes":
       return "Read the notes";
+    case "direct_note":
+      return result.saved ? `Wrote directions for note ${String(result.number)}` : "Directions — unchanged";
     case "redo_from_notes":
       return result.started ? "Started the redo" : "Waiting for your OK on the price";
     case "get_screenplay_scenes": {
@@ -97,6 +99,8 @@ function toolDisplayName(name: string): string {
       return "update_episode_summary";
     case "get_review_notes":
       return "Notes";
+    case "direct_note":
+      return "Directions";
     case "redo_from_notes":
       return "Redo from notes";
     case "get_screenplay_scenes":

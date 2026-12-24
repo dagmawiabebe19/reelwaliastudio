@@ -9,9 +9,10 @@ import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import type { TakeWithAsset } from "@/lib/db/takes";
 import type { RunItem } from "@/lib/episode-runs/decide";
 import { getLatestRun, insertRun, updateRun } from "@/lib/episode-runs/store";
-import { listChosenClips } from "@/lib/export/start-film";
+import { listChosenClips, listCurrentScenes } from "@/lib/export/start-film";
 import { CHECK_USD } from "@/lib/film/clip-review";
-import { sameTiming, soundUsd } from "@/lib/film/sound-plan";
+import { EDIT_USD, sameTakes } from "@/lib/film/edit-rules";
+import { soundUsd } from "@/lib/film/sound-plan";
 import { lastFinish } from "@/lib/film/store";
 import { REVIEW_USD, shotCorrection, sortNotes, type RedoView, type ReviewNote } from "@/lib/review/rules";
 import { claimNotes, listNotes, settleNotes } from "@/lib/review/store";
@@ -25,8 +26,14 @@ export async function planRedo(input: {
   /** Note numbers. Empty means every open note. */
   only?: number[];
 }) {
-  const { byScene, unplaced, music } = sortNotes(input.notes, input.only);
-  if (!byScene.size && !unplaced.length && !music.length) return null;
+  const { replacedBy } = await listCurrentScenes(input.episodeId);
+  // A note on an older version of a scene is about the version in use now.
+  const placed = input.notes.map((note) => ({
+    ...note,
+    scene_id: note.scene_id && (replacedBy.get(note.scene_id) ?? note.scene_id),
+  }));
+  const { byScene, unplaced, edit, music } = sortNotes(placed, input.only);
+  if (!byScene.size && !unplaced.length && !edit.length && !music.length) return null;
   const batch = byScene.size
     ? await planEpisodeBatchGeneration({
         seriesId: input.seriesId,
@@ -55,22 +62,24 @@ export async function planRedo(input: {
   const newMusic = music.some((note) => note.target === "music");
   const fullMusic = soundUsd(lengths.reduce((sum, seconds) => sum + seconds, 0));
   const before = await lastFinish(input.episodeId);
-  const keepsMusic =
-    !newMusic && Boolean(before?.tracks.length) && sameTiming(before!.plan.clipSeconds, lengths);
-  const musicUsd = keepsMusic ? 0 : fullMusic;
-  const usd = (batch?.totalUsd ?? 0) + ready.length * CHECK_USD + musicUsd + REVIEW_USD;
-  const used = [...[...byScene.values()].flat(), ...music];
+  // A new clip or an edit note means a new edit, and the score is made for the edit.
+  const keepsEdit =
+    !ready.length && !edit.length && sameTakes(before?.plan.cut?.takes, input.chosen.map((take) => take.id));
+  const keepsMusic = keepsEdit && !newMusic && Boolean(before?.tracks.length);
+  const finishUsd = (keepsEdit ? 0 : EDIT_USD) + (keepsMusic ? 0 : fullMusic);
+  const usd = (batch?.totalUsd ?? 0) + ready.length * CHECK_USD + finishUsd + REVIEW_USD;
+  const used = [...[...byScene.values()].flat(), ...edit, ...music];
   const view: RedoView = {
     numbers: used.map((note) => note.number).sort((a, b) => a - b),
     shots: ready.map((shot) => shot.title),
-    music: newMusic,
+    edit: !keepsEdit,
+    music: !keepsMusic,
     volume: music.some((note) => note.target === "quieter")
       ? "quieter"
       : music.some((note) => note.target === "louder")
         ? "louder"
         : null,
     usd,
-    maybeUsd: keepsMusic && ready.length ? fullMusic : 0,
     problems,
   };
   return {
@@ -78,11 +87,11 @@ export async function planRedo(input: {
     ready,
     byScene,
     noteIds: used.map((note) => note.id),
-    credits: (batch?.totalEstimate ?? 0) + ready.length + usdToCredits(musicUsd + REVIEW_USD),
+    credits: (batch?.totalEstimate ?? 0) + ready.length + usdToCredits(finishUsd + REVIEW_USD),
   };
 }
 
-/** Remake the shots and music the notes are about, then join. `approvedUsd` is the price the user saw. */
+/** Remake the shots, edit and music the notes are about. `approvedUsd` is the price the user saw. */
 export async function startRedo(input: {
   seriesId: string;
   episodeId: string;
@@ -108,7 +117,7 @@ export async function startRedo(input: {
   await assertWithinLimits({
     userId: input.userId,
     episodeId: input.episodeId,
-    addUsd: plan.view.usd + plan.view.maybeUsd,
+    addUsd: plan.view.usd,
   });
   await assertSufficientCredits(input.userId, plan.credits);
 

@@ -83,7 +83,13 @@ export async function getEpisodeSpendUsd(episodeId: string): Promise<number> {
   if (reviews.error && !isMissingTable(reviews.error)) {
     throw new Error(`Could not check this episode's spending: ${reviews.error.message}`);
   }
-  const reviewUsd = (reviews.data ?? []).reduce((sum, row) => sum + Number(row.cost_usd), 0);
+  const edits = await db.from("film_finishes").select("edit_usd:plan->editUsd").eq("episode_id", episodeId);
+  if (edits.error && !isMissingTable(edits.error)) {
+    throw new Error(`Could not check this episode's spending: ${edits.error.message}`);
+  }
+  const reviewUsd =
+    (reviews.data ?? []).reduce((sum, row) => sum + Number(row.cost_usd), 0) +
+    ((edits.data ?? []) as Array<{ edit_usd: unknown }>).reduce((sum, row) => sum + Number(row.edit_usd ?? 0), 0);
   for (const { error } of results) {
     if (!error) continue;
     if (isMissingTable(error)) return 0;

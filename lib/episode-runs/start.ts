@@ -8,7 +8,8 @@ import { listScenesByEpisode } from "@/lib/db/scenes";
 import { listTakesForScenes } from "@/lib/db/takes";
 import type { RunItem } from "@/lib/episode-runs/decide";
 import { assertEpisodeRunsReady, insertRun, updateRun } from "@/lib/episode-runs/store";
-import { filmSoundUsd, listChosenClips } from "@/lib/export/start-film";
+import { filmFinishUsd, listChosenClips, listCurrentScenes } from "@/lib/export/start-film";
+import { EDIT_USD } from "@/lib/film/edit-rules";
 import { CHECK_USD, remakeAllowanceUsd } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
@@ -19,7 +20,9 @@ import { assertVideoJobsReady, takeIdsWithVideoJobs } from "@/lib/video-jobs/sto
 
 /** What "Make episode" would do and cost right now. Free. */
 export async function planEpisodeRun(seriesId: string, episodeId: string) {
-  const scenes = (await listScenesByEpisode(episodeId)).filter((s) => s.status !== "archived");
+  // One version of each scene. An older version is never made, counted or joined.
+  const [all, current] = await Promise.all([listScenesByEpisode(episodeId), listCurrentScenes(episodeId)]);
+  const scenes = current.scenes.flatMap(({ id }) => all.find((scene) => scene.id === id) ?? []);
   const takes = await listTakesForScenes(scenes.map((scene) => scene.id));
   const pending = takes.filter((take) => take.status === "pending");
   const owned = await takeIdsWithVideoJobs(pending.map((take) => take.id));
@@ -52,12 +55,12 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
   const seconds = scenes.reduce((sum, scene) => sum + Number(scene.duration_seconds ?? 0), 0);
   const ready = plan?.ready ?? [];
   const clipsUsd = plan?.totalUsd ?? 0;
-  // New clips always mean new music. Otherwise it may already fit.
-  const musicUsd = !scenes.length
+  // New clips always mean a new edit and new music. Otherwise the last ones may still fit.
+  const finishUsd = !scenes.length
     ? 0
     : toMake.length || running.length
-      ? soundUsd(seconds)
-      : await filmSoundUsd(episodeId, await listChosenClips(episodeId));
+      ? EDIT_USD + soundUsd(seconds)
+      : await filmFinishUsd(episodeId, await listChosenClips(episodeId));
   const checksUsd = (ready.length + running.length) * CHECK_USD;
   const reviewUsd = scenes.length && (await reviewsReady()) ? REVIEW_USD : 0;
   return {
@@ -67,13 +70,13 @@ export async function planEpisodeRun(seriesId: string, episodeId: string) {
     ready,
     problems: (plan?.skipped ?? []).map((shot) => ({ title: shot.title, reason: shot.reason })),
     clipsUsd,
-    musicUsd,
+    finishUsd,
     checksUsd,
     reviewUsd,
-    totalUsd: clipsUsd + musicUsd + checksUsd + reviewUsd,
+    totalUsd: clipsUsd + finishUsd + checksUsd + reviewUsd,
     /** On top of the total, only if a clip fails its quality check. */
     remakeUsd: remakeAllowanceUsd(ready.map((shot) => shot.estimateUsd)),
-    totalCredits: (plan?.totalEstimate ?? 0) + usdToCredits(musicUsd + reviewUsd) + ready.length,
+    totalCredits: (plan?.totalEstimate ?? 0) + usdToCredits(finishUsd + reviewUsd) + ready.length,
     seconds,
   };
 }

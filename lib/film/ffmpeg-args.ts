@@ -239,3 +239,108 @@ export function faultArgs(file: string, hasAudio: boolean): string[] {
     "-",
   ];
 }
+
+/** Everything the editor needs measured in the joined clips: cuts, quiet gaps, black and frozen moments. */
+export function footageArgs(file: string, hasAudio: boolean): string[] {
+  return [
+    "-i",
+    file,
+    "-vf",
+    "scale=240:-2,scdet=t=12,blackdetect=d=0.2:pix_th=0.08,freezedetect=n=-60dB:d=1.5",
+    ...(hasAudio ? ["-af", "silencedetect=n=-35dB:d=0.2"] : ["-an"]),
+    "-f",
+    "null",
+    "-",
+  ];
+}
+
+/** One picture every `step` seconds. The report says which second each one shows. */
+export function stillsArgs(file: string, step: number, output: string): string[] {
+  return [
+    "-y",
+    "-i",
+    file,
+    "-an",
+    "-vf",
+    `select='isnan(prev_selected_t)+gte(t-prev_selected_t,${n(step)})',showinfo,scale=320:-2`,
+    "-vsync",
+    "vfr",
+    "-q:v",
+    "5",
+    output,
+  ];
+}
+
+export function readStillTimes(log: string): number[] {
+  return [...log.matchAll(/showinfo.*?pts_time:([\d.]+)/g)].map((match) => Number(match[1]));
+}
+
+/** One piece of the edit in its own file. Short sound fades stop clicks at the cuts. */
+export function pieceArgs(input: {
+  film: string;
+  from: number;
+  to: number;
+  fps: number;
+  hasAudio: boolean;
+  output: string;
+}): string[] {
+  const seconds = input.to - input.from;
+  return [
+    "-y",
+    "-ss",
+    input.from.toFixed(4),
+    "-i",
+    input.film,
+    "-map",
+    "0:v:0",
+    ...(input.hasAudio
+      ? [
+          "-map",
+          "0:a:0",
+          "-af",
+          `${FORMAT},apad,atrim=0:${n(seconds)},afade=t=in:d=0.03,afade=t=out:st=${n(seconds - 0.04)}:d=0.04`,
+          "-c:a",
+          "pcm_s16le",
+        ]
+      : []),
+    "-r",
+    String(input.fps),
+    "-frames:v",
+    String(Math.round(seconds * input.fps)),
+    "-t",
+    seconds.toFixed(4),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "16",
+    "-bf",
+    "0",
+    "-pix_fmt",
+    "yuv420p",
+    "-video_track_timescale",
+    "90000",
+    input.output,
+  ];
+}
+
+/** Join the pieces. The picture is only made again if the file would be too big to store. */
+export function joinArgs(input: { list: string; hasAudio: boolean; maxKbps: number | null; output: string }): string[] {
+  return [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    input.list,
+    ...(input.maxKbps
+      ? ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", `${input.maxKbps}k`, "-bufsize", `${input.maxKbps}k`]
+      : ["-c:v", "copy"]),
+    ...(input.hasAudio ? ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"] : []),
+    "-movflags",
+    "+faststart",
+    input.output,
+  ];
+}

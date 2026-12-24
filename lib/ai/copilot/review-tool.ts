@@ -5,11 +5,12 @@ import { revalidatePath } from "next/cache";
 import { formatUsd } from "@/lib/credits/format";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
+import { listScenesByEpisode } from "@/lib/db/scenes";
 import { listChosenClips } from "@/lib/export/start-film";
 import { startRedo } from "@/lib/review/redo";
-import { priceWasShown, timecode } from "@/lib/review/rules";
+import { NOTE_TARGETS, priceWasShown, timecode } from "@/lib/review/rules";
 import { getReviewStatus } from "@/lib/review/status";
-import { REVIEW_SETUP_MESSAGE } from "@/lib/review/store";
+import { changeNote, listNotes, REVIEW_SETUP_MESSAGE } from "@/lib/review/store";
 import { runVideoJobs } from "@/lib/video-jobs";
 
 /** Notes and redo for the co-pilot. The price check is here, so the AI can't skip it. */
@@ -33,7 +34,9 @@ export async function reviewTool(input: {
   });
   if (!review) return { error: REVIEW_SETUP_MESSAGE };
   const { redo } = review;
+  const texts = new Map((await listScenesByEpisode(input.episodeId)).map((scene) => [scene.title, scene.prompt]));
   const summary = {
+    edit: review.edit,
     exec_note: review.exec,
     notes: review.notes
       .filter((note) => note.status === "open" && (!input.only?.length || input.only.includes(note.number)))
@@ -43,6 +46,7 @@ export async function reviewTool(input: {
         from: note.author === "exec" ? "Exec note" : "user",
         topic: note.topic,
         shot: note.shot,
+        shot_text: note.target === "shot" ? (texts.get(note.shot ?? "") ?? "").slice(0, 1200) : undefined,
         note: note.body,
         fix: note.fix,
         changes: note.target,
@@ -50,10 +54,10 @@ export async function reviewTool(input: {
     redo: redo && {
       note_numbers: redo.numbers,
       remakes_shots: redo.shots,
+      edits_again: redo.edit,
       new_music: redo.music,
       music_volume: redo.volume,
       price: formatUsd(redo.usd),
-      possible_extra: redo.maybeUsd > 0 ? `${formatUsd(redo.maybeUsd)}, only if the music must be made again` : null,
       problems: redo.problems,
     },
   };
@@ -66,4 +70,21 @@ export async function reviewTool(input: {
   after(() => runVideoJobs({ budgetMs: 150_000 }));
   revalidatePath(`/series/${input.seriesId}/episodes/${input.episodeId}`);
   return { started: true, note_numbers: redo.numbers, remakes_shots: redo.shots, price: formatUsd(redo.usd) };
+}
+
+/** The co-pilot writes exact directions for a note, so the user never has to. Free. The user's own words stay. */
+export async function directNoteTool(input: {
+  episodeId: string;
+  number: number;
+  fix: string;
+  changes?: string;
+}): Promise<Record<string, unknown>> {
+  await verifyEpisodeOwnership(input.episodeId);
+  const note = (await listNotes(input.episodeId)).find((item) => item.number === input.number);
+  if (note?.status !== "open") return { error: `There is no open note ${input.number}.` };
+  const fix = input.fix.trim().slice(0, 800);
+  if (!fix) return { error: "Write the directions for this note." };
+  const target = NOTE_TARGETS.find((name) => name === input.changes);
+  await changeNote(input.episodeId, note.id, { fix, ...(target ? { target } : {}) });
+  return { saved: true, number: input.number, fix, changes: target ?? note.target };
 }

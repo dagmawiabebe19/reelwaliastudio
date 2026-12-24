@@ -17,7 +17,8 @@ import {
   reorderScenes,
   updateScene,
 } from "@/lib/db/scenes";
-import { looksLikeUuid, normalizeRefKey, resolveAmong } from "@/lib/ai/copilot/resolve-entity";
+import { looksLikeUuid, resolveAmong } from "@/lib/ai/copilot/resolve-entity";
+import { cleanSceneTitle, sceneKey } from "@/lib/production/scene-versions";
 import { assessSegmentLock } from "@/lib/production/reference-readiness";
 import { resolveSceneReferences } from "@/lib/production/resolve-references";
 import { resolveActLabelForEpisode } from "@/lib/storyboard/episode-buckets";
@@ -39,9 +40,9 @@ type ParsedSegment = {
 };
 
 function parseSegment(episode: Episode, segment: SegmentRecord): ParsedSegment | null {
-  const title = String(
-    segment.title ?? segment.name ?? segment.segment_title ?? "",
-  ).trim();
+  const title = cleanSceneTitle(
+    String(segment.title ?? segment.name ?? segment.segment_title ?? "").trim(),
+  );
   if (!title) return null;
 
   const prompt = String(segment.prompt ?? segment.description ?? "").trim();
@@ -169,11 +170,14 @@ async function resolveSegmentTargets(
       }
     }
 
-    // No usable key: upsert by exact title within episode.
-    const titleNorm = normalizeRefKey(segment.title);
-    const titleMatches = existing.filter(
-      (scene) => normalizeRefKey(scene.title) === titleNorm && !claimed.has(scene.id),
+    // No usable key: update the scene with this title, however the version is written.
+    const titleNorm = sceneKey(segment.title);
+    const sameScene = existing.filter(
+      (scene) => sceneKey(scene.title) === titleNorm && !claimed.has(scene.id),
     );
+    // Older versions may still be on the board. The one with this exact title wins.
+    const exact = sameScene.filter((scene) => scene.title.trim().toLowerCase() === segment.title.toLowerCase());
+    const titleMatches = exact.length === 1 ? exact : sameScene;
     if (titleMatches.length === 1) {
       segment.sceneId = titleMatches[0].id;
       claimed.add(titleMatches[0].id);

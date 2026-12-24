@@ -15,6 +15,7 @@ import { timecode, type NoteTarget, type NoteTopic, type NoteView, type ReviewSt
 
 const TARGETS: Array<{ value: NoteTarget; label: string }> = [
   { value: "shot", label: "Remake this shot" },
+  { value: "edit", label: "Fix the edit" },
   { value: "quieter", label: "Music too loud" },
   { value: "louder", label: "Music too quiet" },
   { value: "music", label: "Make different music" },
@@ -66,7 +67,7 @@ export function ReviewDialog({
   // Links are renewed while the page is open. Keep the first so playback isn't interrupted.
   const [source] = useState(film.watchUrl);
   const [now, setNow] = useState(0);
-  const [target, setTarget] = useState<NoteTarget>("shot");
+  const [target, setTarget] = useState<NoteTarget | "auto">("auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,6 +150,14 @@ export function ReviewDialog({
           {review ? (
             <>
               <ExecLine review={review} busy={busy} onRun={() => void run(() => runExecNoteAction(episodeId))} />
+              {review.edit ? (
+                <details className="text-sm text-muted">
+                  <summary className="focus-ring cursor-pointer rounded">
+                    Edited from {timecode(review.edit.sourceSeconds)} down to {timecode(review.edit.seconds)}
+                  </summary>
+                  <p className="mt-1">{review.edit.summary}</p>
+                </details>
+              ) : null}
               <form
                 className="space-y-2"
                 onSubmit={(event) => {
@@ -169,10 +178,11 @@ export function ReviewDialog({
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={target}
-                    onChange={(event) => setTarget(event.target.value as NoteTarget)}
+                    onChange={(event) => setTarget(event.target.value as NoteTarget | "auto")}
                     aria-label="What this note changes"
                     className={`${FIELD} !w-auto`}
                   >
+                    <option value="auto">Let the Studio decide</option>
                     {TARGETS.map((item) => (
                       <option key={item.value} value={item.value}>
                         {item.label}
@@ -215,9 +225,6 @@ export function ReviewDialog({
             {redo && !making ? (
               <p className="text-sm text-muted">
                 {redoText(redo)}
-                {redo.maybeUsd > 0
-                  ? ` Up to ${formatUsd(redo.maybeUsd)} more, only if a new clip has a different length and the music must be made again.`
-                  : ""}
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -261,10 +268,13 @@ export function ReviewDialog({
 function redoText(redo: NonNullable<ReviewStatus["redo"]>): string {
   const parts = [
     ...(redo.shots.length ? [`remakes ${redo.shots.join(", ")}`] : []),
-    ...(redo.music ? ["makes new music"] : []),
+    ...(redo.edit ? ["edits the episode again from the newest clips"] : []),
+    ...(redo.music ? ["makes music to fit"] : []),
     ...(redo.volume ? [`turns the music ${redo.volume === "quieter" ? "down" : "up"}`] : []),
   ];
-  return parts.length ? `This ${parts.join(" and ")}. Everything else stays the same.` : "";
+  if (!parts.length) return "";
+  const last = parts.pop()!;
+  return `This ${parts.length ? `${parts.join(", ")} and ` : ""}${last}.`;
 }
 
 function ExecLine({ review, busy, onRun }: { review: ReviewStatus; busy: boolean; onRun: () => void }) {
@@ -289,7 +299,7 @@ function ExecLine({ review, busy, onRun }: { review: ReviewStatus; busy: boolean
   }
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-      <span>{review.exec === "none" ? "Exec note hasn't checked this version." : "Exec note could not finish."}</span>
+      <span>{review.exec === "none" ? "Exec note hasn't checked this version." : "Exec note stopped before it finished. You can run it again."}</span>
       <Button type="button" variant="secondary" disabled={busy} onClick={onRun}>
         Run Exec note · {formatUsd(review.execUsd)}
       </Button>
@@ -306,9 +316,10 @@ function NoteRow({
   note: NoteView;
   busy: boolean;
   onJump: () => void;
-  onChange: (change: { body: string } | "dismiss" | "reopen" | "delete") => Promise<boolean>;
+  onChange: (change: { body: string; target: NoteTarget } | "dismiss" | "reopen" | "delete") => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [target, setTarget] = useState(note.target);
   const link = "focus-ring rounded text-muted underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50";
   const effect =
     note.status === "redoing"
@@ -323,9 +334,11 @@ function NoteRow({
               ? "Music down"
               : note.target === "louder"
                 ? "Music up"
-            : note.target === "none"
-              ? "Reminder"
-              : note.shot;
+                : note.target === "edit"
+                  ? "Fix the edit"
+                  : note.target === "none"
+                    ? "Reminder"
+                    : note.shot;
   return (
     <li className="rounded-lg border border-border p-2 text-sm">
       <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
@@ -349,15 +362,29 @@ function NoteRow({
           {note.fix ? <p className="mt-1 break-words text-muted">Fix: {note.fix}</p> : null}
         </>
       ) : (
-        <textarea
-          value={editing}
-          onChange={(event) => setEditing(event.target.value)}
-          rows={3}
-          maxLength={1000}
-          autoFocus
-          aria-label={`Edit note ${note.number}`}
-          className={`${FIELD} mt-1`}
-        />
+        <>
+          <textarea
+            value={editing}
+            onChange={(event) => setEditing(event.target.value)}
+            rows={3}
+            maxLength={1000}
+            autoFocus
+            aria-label={`Edit note ${note.number}`}
+            className={`${FIELD} mt-1`}
+          />
+          <select
+            value={target}
+            onChange={(event) => setTarget(event.target.value as NoteTarget)}
+            aria-label={`What note ${note.number} changes`}
+            className={`${FIELD} mt-1`}
+          >
+            {TARGETS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </>
       )}
       {note.status === "redoing" ? null : (
         <div className="mt-1 flex gap-3 text-xs">
@@ -368,7 +395,7 @@ function NoteRow({
                 disabled={busy || !editing.trim()}
                 className={link}
                 onClick={() =>
-                  void onChange({ body: editing }).then((ok) => {
+                  void onChange({ body: editing, target }).then((ok) => {
                     if (ok) setEditing(null);
                   })
                 }
@@ -381,7 +408,10 @@ function NoteRow({
             </>
           ) : note.status === "open" ? (
             <>
-              <button type="button" disabled={busy} className={link} onClick={() => setEditing(note.body)}>
+              <button type="button" disabled={busy} className={link} onClick={() => {
+                  setTarget(note.target);
+                  setEditing(note.body);
+                }}>
                 Edit
               </button>
               <button

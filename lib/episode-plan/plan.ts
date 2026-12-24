@@ -2,6 +2,7 @@ import { GRADES, toBible, type SeriesBible } from "@/lib/episode-plan/series";
 import { CHECK_USD } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
 import { mentionsName } from "@/lib/production/name-match";
+import { EDIT_USD } from "@/lib/film/edit-rules";
 import { REVIEW_USD } from "@/lib/review/rules";
 
 /** The one-screen plan for an episode. Pure code: used by the server, the page and tests. */
@@ -162,8 +163,8 @@ export function planCost(
   const pictures =
     (people + places) * price.perPicture +
     (PICTURES_PER_PERSON - 1) * (cheap * price.perAngle + (people - cheap) * price.perPicture);
-  // Music, room sound, one check per clip, then Exec note.
-  const finish = soundUsd(planSeconds(plan)) + plan.shots.length * CHECK_USD + REVIEW_USD;
+  // The edit, music, room sound, one check per clip, then Exec note.
+  const finish = EDIT_USD + soundUsd(planSeconds(plan)) + plan.shots.length * CHECK_USD + REVIEW_USD;
   return { video, pictures, pictureCount, finish, total: video + pictures + finish };
 }
 

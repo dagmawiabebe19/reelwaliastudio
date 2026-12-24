@@ -130,11 +130,11 @@ export function MakeEpisodePanel({
     make: left
       ? {
           title: status.finished ? `${left} of ${status.shots} clips to go` : "Ready to make",
-          text: "Check the cast and shots first. Then the Studio makes every clip, checks it, adds one music track and the final mix, and Exec note watches it before you do.",
+          text: "Check the cast and shots first. Then the Studio makes every clip, checks it, edits the best moments together, adds music and the final mix, and Exec note watches it before you do.",
         }
       : {
           title: "All clips are ready",
-          text: "The last step joins them and adds the music, room sound and colour.",
+          text: "The last step edits the best moments together and adds the music, room sound and colour.",
         },
     making: {
       title: `Making your episode: ${status.finished} of ${status.shots} clips ready`,
@@ -142,19 +142,23 @@ export function MakeEpisodePanel({
     },
     joining: {
       title:
-        status.finishing === "sound"
-          ? "Adding music and room sound"
-          : status.finishing === "mixing"
-            ? "Mixing the final episode"
-            : "Joining the clips",
+        status.finishing === "edit"
+          ? "Editing the episode"
+          : status.finishing === "sound"
+            ? "Adding music and room sound"
+            : status.finishing === "mixing"
+              ? "Mixing the final episode"
+              : "Joining the clips",
       text:
-        status.finishing === "mixing"
-          ? "Balancing voices, music and colour. You can close this page."
-          : "Almost done. You can close this page.",
+        status.finishing === "edit"
+          ? "Choosing the best moments of each clip and cutting them together. You can close this page."
+          : status.finishing === "mixing"
+            ? "Balancing voices, music and colour. You can close this page."
+            : "Almost done. You can close this page.",
     },
     update: {
-      title: "You changed a clip",
-      text: "Update the final episode to use it. Music is only made again if the length changed.",
+      title: "Your episode has newer clips",
+      text: "Update it to edit the newest version of each scene, with music made to fit.",
     },
     noting: {
       title: "Exec note is checking your episode",
@@ -280,6 +284,14 @@ export function MakeEpisodePanel({
           ) : null}
         </div>
       </div>
+      {status.version && process.env.STUDIO_VERSION && status.version !== process.env.STUDIO_VERSION ? (
+        <p role="status" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-amber-200">
+          The Studio was updated while this page was open. Refresh before you make or redo anything.
+          <Button variant="secondary" type="button" onClick={() => window.location.reload()}>
+            Refresh
+          </Button>
+        </p>
+      ) : null}
       {problems.length ? (
         <ul role="alert" className="mt-2 max-h-28 space-y-1 overflow-y-auto text-sm text-red-300">
           {problems.map((problem) => (

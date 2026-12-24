@@ -3,17 +3,19 @@ import type { ReviewStatus } from "@/lib/review/rules";
 
 /** What the episode page needs to show one clear next step. */
 export type MakeStatus = {
+  /** Changes with every release, so a page left open can tell it is old. */
+  version: string;
   run: { status: RunStatus; message: string | null; createdAt: string } | null;
   joining: boolean;
   /** What the final step is doing right now. */
-  finishing: "sound" | "mixing" | null;
+  finishing: "edit" | "sound" | "mixing" | null;
   joinError: string | null;
   film: { id: string; watchUrl: string; downloadUrl: string; outdated: boolean; note: string | null } | null;
   shots: number;
   finished: number;
   running: number;
   seconds: number;
-  /** Clips, music, room sound and quality checks. */
+  /** Clips, edit, music, room sound and quality checks. */
   costUsd: number;
   /** Only spent if a clip fails its quality check. */
   remakeUsd: number;

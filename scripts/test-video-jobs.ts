@@ -40,9 +40,13 @@ import {
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
-import { faultArgs, inspectArgs, loudnessArgs, musicCut, readInspection, readLoudness } from "@/lib/film/ffmpeg-args";
+import { EDIT_USD, frameStep, readEdit, readFootage, sameTakes, type Footage } from "@/lib/film/edit-rules";
+import { placeClips } from "@/lib/film/edit";
+import { renderEdit } from "@/lib/film/render-edit";
+import { faultArgs, footageArgs, inspectArgs, loudnessArgs, musicCut, readInspection, readLoudness, readStillTimes, stillsArgs } from "@/lib/film/ffmpeg-args";
 import { mixFilm } from "@/lib/film/mix";
-import { planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
+import { currentVersions, sceneKey } from "@/lib/production/scene-versions";
+import { planAfterEdit, planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, keepOldVersion, keptMessage, type RunItem } from "@/lib/episode-runs/decide";
 import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
@@ -50,7 +54,7 @@ import { buildQwenImageRequest, createPacer, qwenImageUrl } from "@/lib/ai/image
 import { pickOutfits } from "@/lib/production/pick-outfit";
 import { encodeWav, readVoiceWav, trimVoice, voicesForShot, VOICE_SAMPLE_RATE } from "@/lib/production/voices";
 import {
-  frameTimes, nextMusicDb, placeShots, priceWasShown, readExecNotes, readFilmFaults, REVIEW_USD, shotAt,
+  clipSecond, findMoment, frameTimes, guessTarget, nextMusicDb, placeShots, priceWasShown, readExecNotes, readFilmFaults, REVIEW_USD, shotAt,
   shotCorrection, sortNotes, timecode, type ReviewNote,
 } from "@/lib/review/rules";
 import { pickLessons, readLessons, teaches, type Lesson } from "@/lib/review/learn-rules";
@@ -593,7 +597,7 @@ test("episode plans are cleaned, reuse known cast and are priced", () => {
   assert.ok(mentionsName(plan.shots[0].prompt, "Al") && mentionsName(plan.shots[1].prompt, "Garage"));
   const cost = planCost(plan, known, { videoPerSecond: 0.1, perPicture: 0.165, perAngle: 0.046 });
   assert.equal(cost.pictureCount, 7);
-  assert.ok(Math.abs(cost.total - (2.5 + 2 * 0.165 + 5 * 0.046 + 25 * 0.0108 + 2 * 0.03 + REVIEW_USD)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (2.5 + 2 * 0.165 + 5 * 0.046 + 25 * 0.0108 + 2 * 0.03 + EDIT_USD + REVIEW_USD)) < 1e-9);
   assert.throws(() => normalizePlan({ shots: [] }, known), /no shots/);
   assert.throws(() => parsePlanJson("sorry"), /unreadable/);
   assert.deepEqual(splitVoice(joinVoice(plan.cast[1])), { look: "Tall", wardrobe: "", voice: "Low" });
@@ -610,6 +614,7 @@ test("the picture model gets the whole look of a person", () => {
 
 test("the episode page shows one next step", () => {
   const base: MakeStatus = {
+    version: "",
     run: null, joining: false, finishing: null, remakeUsd: 0,
     checks: { checking: 0, done: 0, remaking: [], notes: [] }, joinError: null, film: null, review: null, shots: 2, finished: 0, running: 0,
     seconds: 20, costUsd: 2, problems: [], pictures: { costUsd: 0, items: [] },
@@ -622,7 +627,7 @@ test("the episode page shows one next step", () => {
   assert.equal(nextStep(base), "make");
   assert.equal(nextStep({ ...base, run: { status: "making", message: null, createdAt: "" } }), "making");
   assert.equal(nextStep({ ...base, finished: 2, film }), "done");
-  const review = { exec: "checking" as const, execUsd: 0.25, musicCutDb: 0, notes: [], redo: null };
+  const review = { exec: "checking" as const, execUsd: 0.25, musicCutDb: 0, edit: null, notes: [], redo: null };
   assert.equal(nextStep({ ...base, finished: 2, film, review }), "noting");
   assert.equal(nextStep({ ...base, finished: 2, film, review: { ...review, exec: "done" } }), "done");
   assert.equal(nextStep({ ...base, finished: 2, film: { ...film, outdated: true } }), "update");
@@ -864,15 +869,149 @@ test("timecoded notes find their shot and become corrections", () => {
   assert.equal(nextMusicDb(-8, [reviewNote({ target: "music" })]), 0);
 });
 
+test("only the newest version of a scene is used", () => {
+  for (const title of ["EP_01: Wine in the Face", "ep 1 - Wine in the Face", "Wine in the Face (v2)", "Wine in the Face - new version"]) {
+    assert.equal(sceneKey(title), "wine in the face", title);
+  }
+  assert.equal(sceneKey("Something New"), "something new");
+  assert.equal(sceneKey("EP_01"), "ep 01");
+  const scene = (id: string, title: string, day: number) => ({ id, title, created_at: `2026-12-0${day}T00:00:00Z` });
+  const take = (scene_id: string, day: number, status = "ready") => ({ scene_id, status, created_at: `2026-12-0${day}T00:00:00Z` });
+  const scenes = [scene("old", "Wine", 1), scene("mid", "Door", 1), scene("new", "EP_01: Wine", 2)];
+  const used = (takes: ReturnType<typeof take>[]) => currentVersions(scenes, takes).scenes.map((item) => item.id);
+  // Worked on last wins, and it keeps the first place in the story.
+  assert.deepEqual(used([take("old", 1), take("new", 3)]), ["new", "mid"]);
+  assert.deepEqual(used([take("old", 4), take("new", 3)]), ["old", "mid"]);
+  assert.deepEqual(used([take("old", 4, "failed"), take("new", 3)]), ["new", "mid"]);
+  assert.equal(currentVersions(scenes, [take("new", 3)]).replacedBy.get("old"), "new");
+  // Two real scenes with the same name both stay.
+  assert.equal(currentVersions([scene("a", "Kitchen", 1), scene("b", "Kitchen", 2)], []).scenes.length, 2);
+});
+
+const footage = (patch: Partial<Footage> = {}): Footage => ({
+  seconds: 20, fps: 24, cuts: [10], quiet: [], faults: [], lines: [],
+  clips: [
+    { sceneId: "s1", takeId: "t1", title: "A", start: 0, end: 10 },
+    { sceneId: "s2", takeId: "t2", title: "B", start: 10, end: 20 },
+  ],
+  ...patch,
+});
+const cutList = (...pieces: Array<[number, number]>) =>
+  JSON.stringify({ pieces: pieces.map(([from, to]) => ({ from, to, why: "" })), summary: "Tighter." });
+const near = (actual: number[][], wanted: number[][]) => {
+  assert.equal(actual.length, wanted.length, JSON.stringify(actual));
+  actual.forEach((row, i) => row.forEach((value, j) => assert.ok(Math.abs(value - wanted[i][j]) < 0.06, JSON.stringify(actual))));
+};
+
+test("an edit keeps lines whole and never repeats a moment", () => {
+  const read = (answer: string, patch: Partial<Footage> = {}) =>
+    readEdit(answer, footage(patch)).pieces.map((piece) => [piece.clip, piece.from, piece.to]);
+  near(read(cutList([2, 8], [12, 19])), [[0, 2, 8], [1, 12, 19]]);
+  // Over the join: one piece per clip, and a sliver of the next clip is dropped.
+  near(read(cutList([2, 15])), [[0, 2, 10], [1, 10, 15]]);
+  near(read(cutList([1, 10.2], [12, 18])), [[0, 1, 10], [1, 12, 18]]);
+  // The same moment twice is used once.
+  near(read(cutList([1, 8], [2, 7], [12, 18])), [[0, 1, 8], [1, 12, 18]]);
+  // A cut in the middle of a line moves to before or after it.
+  const lines = [{ start: 3, end: 6, text: "I know what you did." }];
+  near(read(cutList([4, 9], [11, 19]), { lines }), [[0, 2.88, 9], [1, 11, 19]]);
+  near(read(cutList([0, 4], [11, 19]), { lines }), [[0, 0, 6.18], [1, 11, 19]]);
+  // A real pause inside the line is a safe place to cut.
+  near(read(cutList([0, 4.5], [11, 19]), { lines, quiet: [{ start: 4.3, end: 4.9 }] }), [[0, 0, 4.45], [1, 11, 19]]);
+  assert.throws(() => read(cutList([0, 3])), /too much/);
+  assert.throws(() => read("no"), Error);
+});
+
+test("the same clips reuse their edit, and music and notes follow the cut", () => {
+  assert.equal(sameTakes(["a", "b"], ["a", "b"]), true);
+  assert.equal(sameTakes(["a", "b"], ["a", "c"]), false);
+  assert.equal(sameTakes(undefined, []), false);
+  const plan = {
+    ...planFilmFinish({
+      title: "T", logline: null, grade: "natural", music: "", sound: "", places: [],
+      clips: [{ title: "A", prompt: "a", seconds: 10 }, { title: "B", prompt: "b", seconds: 10 }],
+    }),
+    shots: [{ sceneId: "s1", takeId: "t1", title: "A", seconds: 10 }, { sceneId: "s2", takeId: "t2", title: "B", seconds: 10 }],
+  };
+  const clips = placeClips(plan, [5, 10.1], 20.2);
+  assert.deepEqual(clips.map((clip) => [clip.start, clip.end]), [[0, 10.1], [10.1, 20.2]]);
+  const pieces = [{ clip: 0, from: 2, to: 5, why: "" }, { clip: 0, from: 7, to: 9, why: "" }, { clip: 1, from: 12.1, to: 18.1, why: "" }];
+  const after = planAfterEdit(plan, { pieces }, clips);
+  assert.ok(Math.abs(after.cues[0].seconds - 11) < 1e-9);
+  const shots = placeShots(after.shots);
+  // 3.5 seconds into the film is 7.5 seconds into the first clip, and back.
+  assert.equal(clipSecond(shotAt(shots, 3.5)!, 3.5), 7.5);
+  assert.equal(findMoment(shots, "s1", 7.5), 3.5);
+  assert.equal(findMoment(shots, "s1", 0), 0);
+  assert.equal(findMoment(shots, "gone", 1), null);
+});
+
+test("a note's own words decide what a redo changes", () => {
+  const cases = {
+    "lower the music volume across the whole episode": "quieter",
+    "The music is too loud here": "quieter",
+    "I can't hear the music": "louder",
+    "use different music": "music",
+    "this scene repeats": "edit",
+    "this part is too long": "edit",
+    "his shirt should be blue": "shot",
+    "She should throw the wine in his face": "shot",
+    "he should be wearing the same clothes": "shot",
+  };
+  for (const [body, target] of Object.entries(cases)) assert.equal(guessTarget(body), target, body);
+});
+
+test("the real video editor cuts the best moments together", async () => {
+  await withTempFolder(async (folder) => {
+    const file = (name: string) => path.join(folder, name);
+    // Red, white, blue, each with its own note, so every moment can be recognised.
+    await ffmpeg([
+      "-y",
+      ...["red", "white", "blue"].flatMap((colour) => ["-f", "lavfi", "-i", `color=${colour}:s=720x1280:r=24:d=4`]),
+      ...[300, 600, 1200].flatMap((hz) => ["-f", "lavfi", "-i", `sine=f=${hz}:d=4:r=48000`]),
+      "-filter_complex", "[0:v][3:a][1:v][4:a][2:v][5:a]concat=n=3:v=1:a=1[v][a]",
+      "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", file("film.mp4"),
+    ]);
+    const found = readFootage(await ffmpeg(footageArgs(file("film.mp4"), true)), 12);
+    assert.equal(found.fps, 24);
+    near([found.cuts], [[4, 8]]);
+    assert.ok(found.faults.some((fault) => fault.kind === "frozen"));
+    const times = readStillTimes(await ffmpeg(stillsArgs(file("film.mp4"), frameStep(12), file("still-%03d.jpg"))));
+    assert.ok(times.length >= 16 && times[0] === 0 && times.at(-1)! > 11, JSON.stringify(times));
+
+    // Out of order on purpose: blue, red, white.
+    const pieces = [{ from: 9, to: 11 }, { from: 1, to: 2.5 }, { from: 5, to: 7.5 }];
+    const { file: edited, buffer } = await renderEdit({ folder, film: file("film.mp4"), pieces, fps: 24 });
+    const info = probeMp4(buffer);
+    assert.deepEqual([info.width, info.height, info.hasAudio], [720, 1280, true]);
+    assert.ok(Math.abs(info.durationSeconds! - 6) < 0.1, String(info.durationSeconds));
+    const cuts = readFootage(await ffmpeg(footageArgs(edited, true)), 6).cuts;
+    near([cuts], [[2, 3.5]]);
+    // The sound changes with the picture.
+    const pitch = async (at: number) => {
+      await ffmpeg(["-y", "-ss", String(at), "-t", "0.2", "-i", edited, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", file("raw")]);
+      const raw = await readFile(file("raw"));
+      let crossings = 0;
+      for (let i = 2; i + 1 < raw.length; i += 2) if (raw.readInt16LE(i - 2) < 0 !== raw.readInt16LE(i) < 0) crossings += 1;
+      return crossings / 2 / (raw.length / 2 / 48000);
+    };
+    for (const [at, hz] of [[0.2, 1200], [1.7, 1200], [2.1, 300], [3.2, 300], [3.6, 600], [5.6, 600]]) {
+      const heard = await pitch(at);
+      assert.ok(Math.abs(heard - hz) < hz * 0.12, `${at}s sounds like ${heard}, not ${hz}`);
+    }
+  });
+});
+
 test("Exec note keeps only what it is sure about", () => {
   const found = readExecNotes(
     `{"notes": [
       {"at": "0:12", "topic": "costume", "problem": "Her dress turns red.", "fix": "Sara wears the white dress.", "sure": true},
       {"at": "0:14", "topic": "story", "problem": "Maybe slow", "fix": "", "sure": false},
+      {"at": "0:20", "topic": "edit", "problem": "The same line twice.", "fix": "Keep one.", "redo": "edit", "sure": true},
       {"at": "9:00", "topic": "edit", "problem": "After the end", "fix": "", "sure": true}]}`,
     60,
   );
-  assert.deepEqual(found.map((note) => [note.at, note.topic, note.target]), [[12, "costume", "shot"]]);
+  assert.deepEqual(found.map((note) => [note.at, note.topic, note.target]), [[12, "costume", "shot"], [20, "edit", "edit"]]);
 });
 
 test("the co-pilot can only redo at a price the user has seen", () => {

@@ -5,16 +5,17 @@ import { MERGE_ENDPOINT } from "@/lib/ai/video/providers/fal";
 import type { TakeWithAsset } from "@/lib/db/takes";
 import { TAKE_SELECT_CORE } from "@/lib/db/take-columns";
 import { toBible } from "@/lib/episode-plan/series";
+import { EDIT_USD, sameTakes } from "@/lib/film/edit-rules";
 import {
   planFilmFinish,
-  sameTiming,
   soundUsd,
   type FilmFinishPlan,
 } from "@/lib/film/sound-plan";
 import { lastFinish, queueFinish } from "@/lib/film/store";
+import { currentVersions } from "@/lib/production/scene-versions";
 import { lessonRules } from "@/lib/review/lessons";
 import { nextMusicDb } from "@/lib/review/rules";
-import { musicNotesInUse, queueReview } from "@/lib/review/store";
+import { filmNotesInUse, queueReview } from "@/lib/review/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertVideoJobsReady, insertVideoJob } from "@/lib/video-jobs/store";
 
@@ -50,17 +51,33 @@ export function buildExportParams(input: {
   };
 }
 
-/** Chosen clips in story order. The caller must have checked who owns the episode. */
-export async function listChosenClips(episodeId: string): Promise<TakeWithAsset[]> {
+/** The scenes this episode uses, in story order, and which older versions they replace. */
+export async function listCurrentScenes(episodeId: string) {
   const db = createAdminClient();
   const { data: scenes, error } = await db
     .from("scenes")
-    .select("id")
+    .select("id, title, created_at")
     .eq("episode_id", episodeId)
     .neq("status", "archived")
     .order("sort_order", { ascending: true });
   if (error) throw new Error(error.message);
-  const order = new Map((scenes ?? []).map((scene, index) => [scene.id as string, index]));
+  if (!scenes?.length) return { scenes: [], replacedBy: new Map<string, string>() };
+  const { data: takes, error: takeError } = await db
+    .from("takes")
+    .select("scene_id, status, created_at")
+    .in("scene_id", scenes.map((scene) => scene.id));
+  if (takeError) throw new Error(takeError.message);
+  return currentVersions(
+    scenes as Array<{ id: string; title: string; created_at: string }>,
+    (takes ?? []) as Array<{ scene_id: string; status: string; created_at: string }>,
+  );
+}
+
+/** Chosen clips in story order, one version of each scene. The caller must have checked who owns the episode. */
+export async function listChosenClips(episodeId: string): Promise<TakeWithAsset[]> {
+  const db = createAdminClient();
+  const { scenes } = await listCurrentScenes(episodeId);
+  const order = new Map(scenes.map((scene, index) => [scene.id, index]));
   if (!order.size) return [];
   const { data, error: takeError } = await db
     .from("takes")
@@ -85,7 +102,7 @@ async function planFinish(input: {
   takes: TakeWithAsset[];
 }): Promise<FilmFinishPlan> {
   const db = createAdminClient();
-  const [scenes, places, notes, lessons, before] = await Promise.all([
+  const [scenes, places, notes, lessons, editLessons, before] = await Promise.all([
     db
       .from("scenes")
       .select("id, title, prompt")
@@ -95,8 +112,9 @@ async function planFinish(input: {
       .select("name, description")
       .eq("series_id", input.seriesId)
       .eq("kind", "location"),
-    musicNotesInUse(input.episodeId),
+    filmNotesInUse(input.episodeId),
     lessonRules(input.userId, input.seriesId, ["music"]),
+    lessonRules(input.userId, input.seriesId, ["story"]),
     lastFinish(input.episodeId),
   ]);
   if (scenes.error || places.error) throw new Error((scenes.error ?? places.error)!.message);
@@ -122,8 +140,17 @@ async function planFinish(input: {
       };
     }),
   });
+  const editNotes = notes
+    .filter((note) => note.target === "edit")
+    .map((note) => {
+      const title = scenes.data!.find((item) => item.id === note.scene_id)?.title;
+      const where = title ? `In "${title}", around second ${Math.round(note.shot_seconds)} of that clip: ` : "";
+      return `${where}${note.body}${note.fix ? ` ${note.fix}` : ""}`;
+    });
   return {
     ...plan,
+    newEdit: editNotes.length > 0,
+    editNotes: [...editNotes, ...editLessons],
     newMusic: notes.some((note) => note.target === "music"),
     musicDb: nextMusicDb(before?.plan.musicDb ?? 0, notes),
     shots: used.map((take) => ({
@@ -135,12 +162,13 @@ async function planFinish(input: {
   };
 }
 
-/** What the music and room sound will cost. Free when the cut lengths didn't change. */
-export async function filmSoundUsd(episodeId: string, takes: TakeWithAsset[]): Promise<number> {
-  const lengths = takes.map((take) => Number(take.duration_seconds ?? 0));
+/** What the edit, music and room sound will cost. Free when the same clips were already edited and scored. */
+export async function filmFinishUsd(episodeId: string, takes: TakeWithAsset[]): Promise<number> {
   const before = await lastFinish(episodeId);
-  if (before?.tracks.length && sameTiming(before.plan.clipSeconds, lengths)) return 0;
-  return soundUsd(lengths.reduce((sum, seconds) => sum + seconds, 0));
+  const same = sameTakes(before?.plan.cut?.takes, takes.map((take) => take.id));
+  if (same && before?.tracks.length) return 0;
+  const seconds = takes.reduce((sum, take) => sum + Number(take.duration_seconds ?? 0), 0);
+  return seconds > 0 ? EDIT_USD + soundUsd(seconds) : 0;
 }
 
 /** Queue the join. Works from a page or the scheduled job; ownership is checked by the caller. */

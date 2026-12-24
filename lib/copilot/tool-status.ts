@@ -120,6 +120,8 @@ export function friendlyToolRunning(
   switch (name) {
     case "get_review_notes":
       return { message: "Reading the notes…", icon: "clapperboard" };
+    case "direct_note":
+      return { message: "Writing directions…", icon: "clapperboard" };
     case "redo_from_notes":
       return { message: "Starting the redo…", icon: "clapperboard" };
     case "add_ingredient": {

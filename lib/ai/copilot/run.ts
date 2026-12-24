@@ -63,7 +63,7 @@ import { createIngredient, getIngredient } from "@/lib/db/ingredients";
 import { bindIngredientToScene } from "@/lib/db/scene-ingredients";
 import { bindSheetToScene } from "@/lib/db/scene-sheets";
 import { getScene } from "@/lib/db/scenes";
-import { reviewTool } from "@/lib/ai/copilot/review-tool";
+import { directNoteTool, reviewTool } from "@/lib/ai/copilot/review-tool";
 import { resolveCopilotModel } from "@/lib/ai/copilot/resolve-model";
 import { formatToolDoneSummary, formatToolRunningLabel } from "@/lib/ai/copilot/progress";
 import {
@@ -624,6 +624,21 @@ async function executeTool(
         });
       } catch (error) {
         return { error: error instanceof Error ? error.message : "The notes could not be read." };
+      }
+    }
+    case "direct_note": {
+      const resolved = await resolveDraftStoryboardEpisodeId(context, args);
+      if ("error" in resolved) return { error: resolved.error };
+      if (!options?.userId) return { error: "Not signed in." };
+      try {
+        return await directNoteTool({
+          episodeId: resolved.episodeId,
+          number: Number(args.note_number),
+          fix: String(args.fix ?? ""),
+          changes: typeof args.changes === "string" ? args.changes : undefined,
+        });
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : "The directions could not be saved." };
       }
     }
     case "get_screenplay_scenes": {

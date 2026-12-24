@@ -14,9 +14,9 @@ import {
 } from "@/lib/episode-runs/decide";
 import { claimActiveRuns, updateRun } from "@/lib/episode-runs/store";
 import { keepFirst, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
-import { startFilm } from "@/lib/export/start-film";
+import { listCurrentScenes, startFilm } from "@/lib/export/start-film";
 import { getFinish } from "@/lib/film/store";
-import { musicNotesInUse, settleNotes } from "@/lib/review/store";
+import { filmNotesInUse, settleNotes } from "@/lib/review/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { takeCreditReference } from "@/lib/video-jobs/settle";
 import { findVideoJob, insertVideoJob, videoJobStore } from "@/lib/video-jobs/store";
@@ -230,7 +230,7 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
     return;
   }
   const kept = items.filter((item) => item.redoFailed);
-  if (kept.length && kept.length === items.length && !(await musicNotesInUse(run.episode_id)).length) {
+  if (kept.length && kept.length === items.length && !(await filmNotesInUse(run.episode_id)).length) {
     await settleNotes(run.id, "open");
     await updateRun(run.id, {
       status: "attention",
@@ -240,8 +240,14 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
   }
   for (const item of items) await chooseTake(item.sceneId, item.takeId!);
 
+  const settleShots = async () => {
+    await settleNotes(run.id, "open", { target: "shot", sceneIds: kept.map((item) => item.sceneId) });
+    await settleNotes(run.id, "redone", { target: "shot" });
+  };
   const missing = await chooseMissingClips(run.episode_id);
   if (missing.length) {
+    // The new clips are in use, so their notes are done even though the film has to wait.
+    await settleShots();
     await settleNotes(run.id, "open");
     await updateRun(run.id, {
       status: "attention",
@@ -254,21 +260,15 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
     seriesId: run.series_id,
     userId: run.user_id,
   });
-  await settleNotes(run.id, "open", { target: "shot", sceneIds: kept.map((item) => item.sceneId) });
-  await settleNotes(run.id, "redone", { target: "shot" });
+  await settleShots();
   await updateRun(run.id, { status: "joining", export_id: exportId });
 }
 
 /** Pick the newest finished clip for shots with no choice yet. Returns shots with no clip at all. */
 export async function chooseMissingClips(episodeId: string): Promise<string[]> {
   const db = createAdminClient();
-  const { data: scenes, error } = await db
-    .from("scenes")
-    .select("id, title")
-    .eq("episode_id", episodeId)
-    .neq("status", "archived");
-  if (error) throw new Error(error.message);
-  if (!scenes?.length) return [];
+  const { scenes } = await listCurrentScenes(episodeId);
+  if (!scenes.length) return [];
   const { data: takes, error: takeError } = await db
     .from("takes")
     .select("id, scene_id, starred, take_number")
@@ -283,8 +283,8 @@ export async function chooseMissingClips(episodeId: string): Promise<string[]> {
   const missing: string[] = [];
   for (const scene of scenes) {
     const mine = (takes ?? []).filter((take) => take.scene_id === scene.id);
-    if (!mine.length) missing.push(scene.title as string);
-    else await chooseTake(scene.id as string, (mine.find((take) => take.starred) ?? mine[0]).id as string);
+    if (!mine.length) missing.push(scene.title);
+    else await chooseTake(scene.id, (mine.find((take) => take.starred) ?? mine[0]).id as string);
   }
   return missing;
 }
@@ -299,6 +299,8 @@ async function advanceJoining(run: EpisodeRun): Promise<void> {
   if (film?.status === "ready") {
     // Without a finished mix the film has no new music, so those notes stay open.
     const finish = run.export_id ? await getFinish(run.export_id) : null;
+    // The same goes for the edit.
+    if (!finish?.plan.cut) await settleNotes(run.id, "open", { target: "edit" });
     await settleNotes(run.id, finish?.status === "done" ? "redone" : "open");
     await updateRun(run.id, { status: "done", message: keptMessage(run.items) });
   } else if (!film || film.status === "failed") {

@@ -8,11 +8,10 @@ import { assertWithinLimits } from "@/lib/credits/limits";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import { getEpisode } from "@/lib/db/episodes";
-import { listChosenClips } from "@/lib/export/start-film";
+import { filmShots } from "@/lib/film/film-shots";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { startRedo } from "@/lib/review/redo";
-import { EXEC_NOTE_USD, NOTE_TARGETS, type NoteTarget } from "@/lib/review/rules";
-import { filmShots } from "@/lib/review/status";
+import { EXEC_NOTE_USD, guessTarget, NOTE_TARGETS, type NoteTarget } from "@/lib/review/rules";
 import { addNotes, changeNote, deleteNote, getReview, queueReview, requeueReview } from "@/lib/review/store";
 import { parseUuid } from "@/lib/validation/uuid";
 import { runVideoJobs } from "@/lib/video-jobs";
@@ -35,30 +34,33 @@ const cleanBody = (value: unknown) => {
   return body;
 };
 
+const isTarget = (value: unknown) => value === "auto" || NOTE_TARGETS.some((target) => target === value);
+
 export async function addNoteAction(input: {
   episodeId: string;
   exportId: string;
   at: number;
   body: string;
-  target: NoteTarget;
+  /** "auto" lets the Studio decide from your words. */
+  target: NoteTarget | "auto";
 }) {
   try {
     await open(input.episodeId, "review-note", 60);
     const body = cleanBody(input.body);
-    if (!Number.isFinite(input.at) || input.at < 0 || input.at > 36_000 || !NOTE_TARGETS.includes(input.target)) {
+    if (!Number.isFinite(input.at) || input.at < 0 || input.at > 36_000 || !isTarget(input.target)) {
       return { error: "Check the note and try again." };
     }
     const film = await getLatestEpisodeExport(input.episodeId);
     if (film?.id !== input.exportId || film.status !== "ready") {
       return { error: "There is a newer version of this episode. Close this and open it again." };
     }
-    const shots = await filmShots(input.episodeId, film.id, await listChosenClips(input.episodeId));
+    const shots = await filmShots(film.id);
     await addNotes({
       episodeId: input.episodeId,
       exportId: film.id,
       author: "you",
       shots,
-      notes: [{ at: input.at, body, fix: null, target: input.target }],
+      notes: [{ at: input.at, body, fix: null, target: input.target === "auto" ? guessTarget(body) : input.target }],
     });
     return { success: true as const };
   } catch (error) {
@@ -69,7 +71,7 @@ export async function addNoteAction(input: {
 export async function changeNoteAction(input: {
   episodeId: string;
   noteId: string;
-  change: { body: string } | "dismiss" | "reopen" | "delete";
+  change: { body: string; target: NoteTarget } | "dismiss" | "reopen" | "delete";
 }) {
   try {
     await open(input.episodeId, "review-note", 60);
@@ -77,6 +79,9 @@ export async function changeNoteAction(input: {
     const { change } = input;
     if (change === "delete") await deleteNote(input.episodeId, input.noteId);
     else {
+      if (typeof change === "object" && !NOTE_TARGETS.includes(change.target)) {
+        return { error: "Check the note and try again." };
+      }
       await changeNote(
         input.episodeId,
         input.noteId,
@@ -85,7 +90,7 @@ export async function changeNoteAction(input: {
           : change === "reopen"
             ? { status: "open" }
             : // Your words replace the suggested fix.
-              { body: cleanBody(change.body), fix: null },
+              { body: cleanBody(change.body), fix: null, target: change.target },
       );
     }
     return { success: true as const };

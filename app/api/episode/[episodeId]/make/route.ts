@@ -10,6 +10,7 @@ import { getLatestRun } from "@/lib/episode-runs/store";
 import { planEpisodeRun } from "@/lib/episode-runs/start";
 import type { MakeStatus } from "@/lib/episode-runs/status";
 import { listChosenClips } from "@/lib/export/start-film";
+import { filmShots } from "@/lib/film/film-shots";
 import { episodeFileName } from "@/lib/export/names";
 import { getReviewStatus } from "@/lib/review/status";
 import type { ClipCheck } from "@/lib/film/clip-review";
@@ -60,6 +61,11 @@ export async function GET(
       after(() => runVideoJobsFromPage());
     }
 
+    const usesOldClip =
+      film?.status === "ready" &&
+      chosen.length > 0 &&
+      (await filmShots(film.id)).some((shot) => shot.takeId && !chosenIds.includes(shot.takeId));
+
     let filmUrls: MakeStatus["film"] = null;
     if (film?.status === "ready" && film.asset_id) {
       const asset = await getAsset(film.asset_id);
@@ -75,9 +81,9 @@ export async function GET(
             id: film.id,
             watchUrl: watch.data.signedUrl,
             downloadUrl: download.data.signedUrl,
-            // A clip was swapped after this version was joined.
             note: finish?.note ?? null,
-            outdated: chosen.some((take) => take.updated_at > film.created_at),
+            // A clip was swapped after this version was joined, or it still has an older version of a scene.
+            outdated: chosen.some((take) => take.updated_at > film.created_at) || usesOldClip,
           };
         }
       }
@@ -89,6 +95,7 @@ export async function GET(
         : null;
 
     const status: MakeStatus = {
+      version: process.env.STUDIO_VERSION ?? "",
       review,
       run: run
         ? {
@@ -107,7 +114,9 @@ export async function GET(
         film?.status === "pending" && finish
           ? finish.status === "mixing"
             ? "mixing"
-            : "sound"
+            : finish.status === "new"
+              ? "edit"
+              : "sound"
           : null,
       checks: {
         checking: checks.filter((check) => check.status === "checking").length,

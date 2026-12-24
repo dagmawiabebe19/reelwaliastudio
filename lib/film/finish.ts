@@ -9,7 +9,9 @@ import { usdToCredits } from "@/lib/credits/pricing";
 import { buildGeneratedAssetPath, createAsset } from "@/lib/db/assets";
 import { withTempFolder } from "@/lib/film/ffmpeg";
 import { mixFilm } from "@/lib/film/mix";
-import { cueUsd, sameTiming, type SoundJobParams } from "@/lib/film/sound-plan";
+import { editFilm } from "@/lib/film/edit";
+import { sameTakes } from "@/lib/film/edit-rules";
+import { cueUsd, planAfterEdit, sameTiming, type SoundJobParams } from "@/lib/film/sound-plan";
 import { lastFinish, type FilmFinish, type FilmTrack } from "@/lib/film/store";
 import { probeMp4 } from "@/lib/media/mp4-probe";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -29,7 +31,7 @@ const text = (error: unknown) => (error instanceof Error ? error.message : Strin
 /** Moves on only if nobody else did first. */
 async function move(
   film: FilmFinish,
-  patch: Partial<Pick<FilmFinish, "status" | "tracks" | "attempts" | "note">> & { claimed_at?: string },
+  patch: Partial<Pick<FilmFinish, "status" | "tracks" | "attempts" | "note" | "plan" | "raw_bucket" | "raw_path" | "raw_asset_id">> & { claimed_at?: string },
 ): Promise<boolean> {
   let query = createAdminClient()
     .from("film_finishes")
@@ -91,6 +93,71 @@ async function orderTrack(film: FilmFinish, track: FilmTrack, prompt: string): P
     await videoJobStore.transition(track.jobId, "reserving", { state: "failed", last_error: text(error) });
     throw error;
   }
+}
+
+async function saveVideo(film: FilmFinish, name: string, buffer: Buffer, about: { model: string; prompt: string }) {
+  const db = createAdminClient();
+  const info = probeMp4(buffer);
+  const storagePath = buildGeneratedAssetPath(film.user_id, film.episode_id, "mp4", `${film.export_id}-${name}`);
+  const { error } = await db.storage.from(BUCKET).upload(storagePath, buffer, { contentType: "video/mp4", upsert: true });
+  if (error) throw new Error(`Could not save the episode: ${error.message}`);
+  const { data: existing } = await db
+    .from("assets")
+    .select("id")
+    .eq("bucket", BUCKET)
+    .eq("storage_path", storagePath)
+    .limit(1)
+    .maybeSingle();
+  if (existing) return { storagePath, assetId: existing.id as string };
+  const asset = await createAsset(
+    {
+      bucket: BUCKET,
+      storagePath,
+      mediaType: "video",
+      width: info.width,
+      height: info.height,
+      durationMs: Math.round((info.durationSeconds ?? 0) * 1000),
+      source: "generated",
+      ...about,
+    },
+    { db, ownerId: film.user_id },
+  );
+  return { storagePath, assetId: asset.id };
+}
+
+/**
+ * The edit: the best moments of the clips, cut together before the score is made for them.
+ * An edit that doesn't work out never holds the episode back: the clips are joined as they are.
+ */
+async function edit(film: FilmFinish): Promise<void> {
+  const { plan } = film;
+  if (!plan.brief || !plan.shots?.length || plan.cut) return;
+  const before = await lastFinish(film.episode_id);
+  if (!plan.newEdit && before?.plan.cut && sameTakes(before.plan.cut.takes, plan.shots.map((shot) => shot.takeId))) {
+    const { cut, shots } = before.plan;
+    const again = planAfterEdit(plan, cut, plan.shots.map(() => ({ start: 0 })));
+    await move(film, {
+      plan: { ...plan, ...again, shots, cut },
+      raw_bucket: before.raw_bucket,
+      raw_path: before.raw_path,
+      raw_asset_id: before.raw_asset_id,
+      claimed_at: new Date().toISOString(),
+    });
+    return;
+  }
+  // Claimed before anything is paid. If this run dies, the next one joins the clips as they are.
+  if (!(await move(film, { claimed_at: new Date().toISOString() }))) throw new Error("Another run has this film.");
+  const save = async (patch: Parameters<typeof move>[1]) => {
+    if (!(await move(film, patch))) throw new Error("Another run has this film.");
+  };
+  const { cut, clips, buffer } = await editFilm(film, (editUsd) => save({ plan: { ...film.plan, editUsd } }));
+  const { storagePath, assetId } = await saveVideo(film, "edit", buffer, { model: "edit", prompt: "Edited episode, before music" });
+  await save({
+    plan: { ...film.plan, ...planAfterEdit(plan, cut, clips), cut },
+    raw_bucket: BUCKET,
+    raw_path: storagePath,
+    raw_asset_id: assetId,
+  });
 }
 
 async function startSound(film: FilmFinish): Promise<void> {
@@ -156,49 +223,13 @@ async function mix(film: FilmFinish, ready: FilmTrack[]): Promise<void> {
       ...tracks.map((track) => save(BUCKET, track.path, track.file)),
     ]);
     const { buffer, musicCutDb } = await mixFilm({ folder, film: source, tracks, plan: film.plan });
-    const info = probeMp4(buffer);
-    const db = createAdminClient();
     if (musicCutDb) {
-      await db
+      await createAdminClient()
         .from("film_finishes")
         .update({ plan: { ...film.plan, musicCutDb } })
         .eq("export_id", film.export_id);
     }
-    const storagePath = buildGeneratedAssetPath(
-      film.user_id,
-      film.episode_id,
-      "mp4",
-      `${film.export_id}-final`,
-    );
-    const { error } = await db.storage
-      .from(BUCKET)
-      .upload(storagePath, buffer, { contentType: "video/mp4", upsert: true });
-    if (error) throw new Error(`Could not save the final episode: ${error.message}`);
-    const { data: existing } = await db
-      .from("assets")
-      .select("id")
-      .eq("bucket", BUCKET)
-      .eq("storage_path", storagePath)
-      .limit(1)
-      .maybeSingle();
-    const assetId =
-      (existing?.id as string | undefined) ??
-      (
-        await createAsset(
-          {
-            bucket: BUCKET,
-            storagePath,
-            mediaType: "video",
-            width: info.width,
-            height: info.height,
-            durationMs: Math.round((info.durationSeconds ?? 0) * 1000),
-            source: "generated",
-            model: "final-mix",
-            prompt: "Final episode",
-          },
-          { db, ownerId: film.user_id },
-        )
-      ).id;
+    const { assetId } = await saveVideo(film, "final", buffer, { model: "final-mix", prompt: "Final episode" });
     const missing = [
       ready.some((track) => track.role === "music") ? "" : "music",
       film.tracks.every((track) => track.role === "music" || ready.includes(track)) ? "" : "some room sound",
@@ -214,7 +245,21 @@ async function mix(film: FilmFinish, ready: FilmTrack[]): Promise<void> {
 }
 
 async function advance(film: FilmFinish): Promise<void> {
-  if (film.status === "new") return startSound(film);
+  if (film.status === "new") {
+    // Someone is editing it right now.
+    if (film.claimed_at && age(film.claimed_at) < STALE_MIX_MS) return;
+    if (!film.claimed_at) {
+      try {
+        await edit(film);
+      } catch (error) {
+        console.error("[film] the edit didn't work, joining the clips as they are", {
+          exportId: film.export_id,
+          error: text(error),
+        });
+      }
+    }
+    return startSound(film);
+  }
   if (film.status === "mixing" && age(film.claimed_at) < STALE_MIX_MS) return;
   const { waiting, ready } = await readyTracks(film);
   if (waiting) return;
