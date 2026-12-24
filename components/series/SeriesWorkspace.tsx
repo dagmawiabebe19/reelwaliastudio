@@ -9,6 +9,7 @@ import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
 import { ArtworkPanel } from "@/components/series/ArtworkPanel";
 import { HideShowButton } from "@/components/series/HideShowButton";
+import { ShowTitle } from "@/components/series/ShowTitle";
 import { SeriesSynopsis } from "@/components/series/SeriesSynopsis";
 import { KeyArtSection } from "@/components/series/KeyArtSection";
 import { ScreenplaySection, type ScreenplayCardData } from "@/components/series/ScreenplaySection";
@@ -175,7 +176,7 @@ export function SeriesWorkspace({
   return (
     <section>
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl tracking-tight text-foreground">{series.title}</h1>
+        <ShowTitle key={series.title} seriesId={series.id} initial={series.title} />
         <div className="flex flex-wrap items-center gap-2">
           <HideShowButton seriesId={series.id} hidden={hidden} />
           <Link

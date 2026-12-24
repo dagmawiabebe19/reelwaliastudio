@@ -18,10 +18,14 @@ export type SeriesBible = {
 export const EMPTY_BIBLE: SeriesBible = { synopsis: "", look: "", grade: "natural", music: "", sound: "", outline: [] };
 export const MAX_OUTLINE = 40;
 export const MAX_SYNOPSIS = 400;
+export const MAX_SHOW_TITLE = 120;
 export { GRADES };
 
 const text = (value: unknown, max: number) =>
   typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+/** A typed show title on one line. Empty means it cannot be used. */
+export const cleanShowTitle = (value: unknown) => text(value, MAX_SHOW_TITLE);
 
 export const isHiddenShow = (show: { bible?: unknown }) => toBible(show.bible).hidden === true;
 

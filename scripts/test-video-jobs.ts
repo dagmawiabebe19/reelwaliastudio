@@ -40,7 +40,7 @@ import {
   spokenWords,
   storyProblems,
 } from "@/lib/episode-plan/plan";
-import { isHiddenShow, toBible } from "@/lib/episode-plan/series";
+import { cleanShowTitle, isHiddenShow, toBible } from "@/lib/episode-plan/series";
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
@@ -688,6 +688,9 @@ test("a story keeps its look, clothes and beats, and weak spots are found", () =
   assert.equal(plan.bible.synopsis, "A maid finds a ring.");
   assert.equal(toBible(JSON.parse(JSON.stringify(plan.bible))).synopsis, "A maid finds a ring.");
   assert.equal(toBible(null).synopsis, "");
+  assert.equal(cleanShowTitle("  Westlands\n 2 "), "Westlands 2");
+  assert.equal(cleanShowTitle("   "), "");
+  assert.equal(cleanShowTitle("a".repeat(500)).length, 120);
   assert.equal(isHiddenShow({ bible: null }), false);
   assert.equal(isHiddenShow({ bible: { hidden: "true" } }), false);
   assert.equal(isHiddenShow({ bible: toBible({ ...plan.bible, hidden: true }) }), true, "hiding survives a later save");

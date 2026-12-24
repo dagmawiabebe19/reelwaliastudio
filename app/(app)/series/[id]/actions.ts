@@ -12,7 +12,7 @@ import {
   updateSeriesBrief,
   updateSeriesOrientation,
 } from "@/lib/db/series";
-import { toBible } from "@/lib/episode-plan/series";
+import { cleanShowTitle, toBible } from "@/lib/episode-plan/series";
 import { updateSeriesMemoryMarkdown } from "@/lib/db/series-memory";
 import { finalizeIngredientUpload } from "@/lib/storage/finalize-ingredient";
 import { bucketForIngredient } from "@/lib/storage/buckets";
@@ -181,6 +181,20 @@ export async function updateSeriesSynopsisAction(seriesId: string, synopsis: str
     await updateSeries(seriesId, { bible });
     revalidatePath(`/series/${seriesId}`);
     return { synopsis: bible.synopsis };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Save failed." };
+  }
+}
+
+/** Only the name changes. The slug stays, so files already made keep their names. */
+export async function renameShowAction(seriesId: string, title: string) {
+  try {
+    await verifySeriesOwnership(seriesId);
+    const next = cleanShowTitle(title);
+    if (!next) return { error: "Give the show a title." };
+    await updateSeries(seriesId, { title: next });
+    revalidatePath("/", "layout");
+    return { title: next };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Save failed." };
   }
