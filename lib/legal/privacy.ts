@@ -58,7 +58,7 @@ We keep your account and work while your account is open. If you ask us to delet
 
 ## 8. Your choices and rights
 
-You can ask us to show, correct, export or delete your personal information by emailing **dagmawiabebe19@gmail.com** from your account's email address. We aim to answer within 30 days and may need to confirm who you are.
+You can ask us to show, correct, export or delete your personal information by emailing **reelwalia2026@gmail.com** from your account's email address. We aim to answer within 30 days and may need to confirm who you are.
 
 People in California and some other places have legal rights to know, correct and delete their information, and to use an authorized agent. We won't treat you differently for using your rights. If you are in the European Economic Area, the United Kingdom or Switzerland, you may also object to or limit some uses, and complain to your local data protection authority.
 
@@ -82,5 +82,5 @@ If we make an important change, we will tell you by email or in the Studio befor
 
 Walia Studios LLC, Los Angeles, California, United States
 
-Email: [dagmawiabebe19@gmail.com](mailto:dagmawiabebe19@gmail.com)
+Email: [reelwalia2026@gmail.com](mailto:reelwalia2026@gmail.com)
 `;

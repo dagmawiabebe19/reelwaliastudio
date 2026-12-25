@@ -17,7 +17,7 @@ We pay AI companies as soon as they do the work, so we don't refund credits that
 
 ## How to ask
 
-Email [dagmawiabebe19@gmail.com](mailto:dagmawiabebe19@gmail.com) from your account's email address with the date and amount of the purchase and what happened. We aim to answer within 5 business days.
+Email [reelwalia2026@gmail.com](mailto:reelwalia2026@gmail.com) from your account's email address with the date and amount of the purchase and what happened. We aim to answer within 5 business days.
 
 Approved refunds go back to the card or payment method you used. Your bank decides how long the money takes to appear. When a purchase is refunded, its credits are taken out of your balance.
 

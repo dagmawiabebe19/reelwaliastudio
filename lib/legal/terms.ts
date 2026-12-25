@@ -59,7 +59,7 @@ The AI companies we use have not approved your project and are not responsible f
 
 ## 6. Copyright complaints
 
-If you believe something in the Studio copies your work without permission, email **dagmawiabebe19@gmail.com** with:
+If you believe something in the Studio copies your work without permission, email **reelwalia2026@gmail.com** with:
 
 1. your name and contact details
 2. the work you say was copied
@@ -94,7 +94,7 @@ If someone makes a claim against Walia Studios because of material you added, a 
 
 ## 11. Disputes
 
-Please email us first at **dagmawiabebe19@gmail.com**. We will try to settle the matter within 30 days.
+Please email us first at **reelwalia2026@gmail.com**. We will try to settle the matter within 30 days.
 
 If we can't, the dispute will be decided by **binding individual arbitration** run by the American Arbitration Association under its applicable rules. **You and we each give up the right to a jury trial and to take part in a class action.** Either side may instead use small claims court, or ask a court to stop misuse of intellectual property or unauthorized access.
 
@@ -110,5 +110,5 @@ If one part of these Terms can't be enforced, the rest still applies. Not enforc
 
 Walia Studios LLC, Los Angeles, California, United States
 
-Email: [dagmawiabebe19@gmail.com](mailto:dagmawiabebe19@gmail.com)
+Email: [reelwalia2026@gmail.com](mailto:reelwalia2026@gmail.com)
 `;
