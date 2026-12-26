@@ -10,6 +10,7 @@ import type { EpisodeRun } from "@/lib/episode-runs/decide";
 import { CHECK_USD, readReview, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
 import { inspectArgs, readInspection } from "@/lib/film/ffmpeg-args";
+import { BLOCKING_CHECK } from "@/lib/production/blocking";
 import { ANIME_CHECK, ANIME_HOLD_SECONDS } from "@/lib/production/anime";
 import { probeMp4 } from "@/lib/media/mp4-probe";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -50,6 +51,8 @@ async function look(input: {
   params: TakeJobParams;
   frames: Buffer[];
   references: Array<{ label: string; data: Buffer }>;
+  /** The last frame of the shot this one carries on from. */
+  before: Buffer | null;
 }) {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return null;
@@ -57,7 +60,7 @@ async function look(input: {
     const response = await new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 }).messages.create({
       model: MODEL,
       max_tokens: 500,
-      system: input.params.anime ? SYSTEM + ANIME_CHECK : SYSTEM,
+      system: SYSTEM + (input.params.anime ? ANIME_CHECK : "") + (input.before ? BLOCKING_CHECK : ""),
       messages: [
         {
           role: "user",
@@ -66,6 +69,9 @@ async function look(input: {
               { type: "text" as const, text: `Reference: ${label}` },
               picture(data),
             ]),
+            ...(input.before
+              ? [{ type: "text" as const, text: "The last frame of the shot before:" }, picture(input.before)]
+              : []),
             { type: "text" as const, text: "Frames from the clip, in order:" },
             ...input.frames.map(picture),
             { type: "text" as const, text: `The shot:\n<shot>\n${input.params.prompt.slice(0, 4000)}\n</shot>` },
@@ -138,6 +144,8 @@ async function inspect(
     const frames: Buffer[] = [];
     // Drawings drift in the middle of a clip, so anime gets a closer look.
     const moments = params.anime ? [0.04, 0.22, 0.4, 0.58, 0.76, 0.94] : [0.08, 0.36, 0.64, 0.92];
+    // A shot that carries on is judged by how it starts.
+    if (params.follows?.frame) moments[0] = 0.01;
     for (const [index, part] of moments.entries()) {
       frames.push(await shrink(file, `frame-${index}.jpg`, seconds * part));
     }
@@ -153,7 +161,14 @@ async function inspect(
       await writeFile(source, data);
       references.push({ label: ref.label, data: await shrink(source, `ref-${index}.jpg`) });
     }
-    const seen = await look({ userId, takeId, params, frames, references }).catch((error) => {
+    let before: Buffer | null = null;
+    const last = params.follows?.frame && (await fetchFile(params.follows.frame));
+    if (last) {
+      const source = path.join(folder, "before");
+      await writeFile(source, last);
+      before = await shrink(source, "before.jpg");
+    }
+    const seen = await look({ userId, takeId, params, frames, references, before }).catch((error) => {
       console.error("[film] clip could not be looked at", { takeId, error: String(error) });
       return null;
     });

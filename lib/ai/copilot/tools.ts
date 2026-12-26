@@ -366,6 +366,10 @@ If the user says "redo all segments" or similar: **ASK** — "Re-bind references
 ### House visual grammar (every shot prompt)
 If series memory defines house style (e.g. hyper-realistic cinematic 9:16, 35mm grain, shallow DOF, matte skin, diegetic audio only, no on-screen text, no score), **prepend or weave it into every segment shot description** you write. Do not re-invent style per shot — conform to memory.
 
+### Blocking and continuity (every segment prompt)
+- End each prompt that has people in it with one line starting **Blocking:** — where each person is at the start (left, right, foreground, background), sitting/standing/lying, facing, what they hold, which side the camera stays on, and where they end if they move.
+- If a segment carries straight on from the one before with no time passing, its starting positions are exactly where the last one ended, and the next line is exactly: Continues from the shot before. The studio then films it after that segment and starts it from its last frame. Never add that line after a time jump or in a new scene.
+
 ### Audio classification (standing)
 - **On-camera dialogue** (character speaks on screen) → audio_mode=**full**, dialogue in **double quotes** in prompt (lip-sync).
 - **VO over action** / narration / internal monologue / confessional voice-over → audio_mode=**ambient** + note separate voice pass in prompt (NOT lip-synced; do not use full).

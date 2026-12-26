@@ -81,6 +81,9 @@ import { pickLessons, readLessons, teaches, type Lesson } from "@/lib/review/lea
 import { pickFinished, showZipName } from "@/lib/export/finished";
 import { episodeFileName, episodeName } from "@/lib/export/names";
 import { crc32, zipBlob } from "@/lib/export/zip";
+import {
+  blockingOf, continuesShot, HELD_UNTIL, lastFrameArgs, linkStep, writeBlocking,
+} from "@/lib/production/blocking";
 import { mentionsName } from "@/lib/production/name-match";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
@@ -1455,4 +1458,113 @@ test("the checks accept held drawings in anime and still catch a stuck clip", ()
     assert.doesNotMatch(make({ ...art, anime: true }), /Photorealistic/);
     assert.match(make(art), /Photorealistic/);
   }
+});
+
+test("blocking is plain text in the shot, and a continuous shot must agree with the one before", () => {
+  const known = { people: [], places: [] };
+  const shot = (more: object) => ({
+    beat: "hook", title: "A", prompt: "Sara sits with Tom in the Kitchen.", seconds: 20, people: ["Sara", "Tom"], place: "Kitchen", ...more,
+  });
+  const plan = normalizePlan(
+    {
+      cast: [{ name: "Sara" }, { name: "Tom" }],
+      places: [{ name: "Kitchen" }, { name: "Garage" }],
+      shots: [
+        shot({ blocking: "Sara sits left,\n Tom stands right.", continues: true }),
+        shot({ blocking: "Sara sits left, Tom stands right.", continues: true }),
+        shot({ prompt: "Sara and Tom in the Kitchen argue." }),
+        shot({ prompt: "Sara and Tom in the Garage.", place: "Garage", blocking: "Both stand.", continues: true }),
+      ],
+    },
+    known,
+  );
+  assert.equal(blockingOf(plan.shots[0].prompt), "Sara sits left, Tom stands right.");
+  assert.equal(continuesShot(plan.shots[0].prompt), false, "nothing comes before the first shot");
+  assert.equal(continuesShot(plan.shots[1].prompt), true);
+  const problems = storyProblems(plan).join("\n");
+  assert.match(problems, /Shot 3 does not say where people are/);
+  assert.match(problems, /Shot 3 has the same place and people as shot 2/);
+  assert.match(problems, /Shot 4 is marked as carrying on from shot 3, but the place changes/);
+  assert.doesNotMatch(problems, /Shot 2 (does|has|is marked)/);
+  // Saving the page's copy keeps both lines once.
+  assert.deepEqual(normalizePlan(plan, known).shots, plan.shots);
+  const done = finishPrompt(plan.shots[1], new Map([["Sara", "a red dress"]]), "Warm");
+  assert.ok(continuesShot(done) && blockingOf(done));
+  // A rewrite that says nothing about positions keeps them. One that does replaces them.
+  const kept = applyReview(plan, { shots: [{ number: 2, prompt: "Sara and Tom in the Kitchen whisper.", blocking: "", continues: false }] }, known);
+  assert.match(kept.plan.shots[1].prompt, /whisper\.\nBlocking: Sara sits left, Tom stands right\.\nContinues from the shot before\.$/);
+  const moved = applyReview(plan, { shots: [{ number: 2, prompt: plan.shots[1].prompt, blocking: "Both stand.", continues: false }] }, known);
+  assert.equal(blockingOf(moved.plan.shots[1].prompt), "Both stand.");
+  assert.equal(continuesShot(moved.plan.shots[1].prompt), false);
+  assert.equal(writeBlocking("A.", "", false), "A.");
+  assert.equal(continuesShot('Sara says "the story continues from the last shot".'), false);
+});
+
+test("a continuous shot waits for the final version of the one before it", () => {
+  const ready = { id: "a", status: "ready", take_number: 1 };
+  const none = new Set<string>();
+  const item = { sceneId: "s", takeId: "a" };
+  assert.deepEqual(linkStep({ ...item, settled: false }, [ready], none), { do: "wait" }, "its check may still remake it");
+  assert.deepEqual(linkStep({ ...item, settled: true }, [ready, { ...ready, id: "b", take_number: 2 }], none), { do: "use", takeId: "a" });
+  assert.deepEqual(linkStep({ ...item, settled: true }, [{ ...ready, status: "failed" }], none), { do: "stop" });
+  assert.deepEqual(linkStep({ ...item, takeId: null, settled: true }, [], none), { do: "stop" });
+  // Remaking one shot by hand.
+  assert.deepEqual(linkStep(undefined, [ready, { id: "b", status: "pending" }], new Set(["b"])), { do: "wait" });
+  assert.deepEqual(linkStep(undefined, [ready, { id: "b", status: "pending" }], none), { do: "use", takeId: "a" });
+  assert.deepEqual(
+    linkStep(undefined, [{ ...ready, starred: true }, { ...ready, id: "b", take_number: 2 }], none),
+    { do: "use", takeId: "a" },
+  );
+  assert.deepEqual(linkStep(undefined, [], none), { do: "alone" });
+  assert.equal(canRetry("The shot before it could not be made, so this one was not filmed. Your credits were returned."), false);
+});
+
+test("a waiting shot is never sent early, and is sent once when let go", async () => {
+  const t = setup(2);
+  t.jobs[1].available_at = HELD_UNTIL;
+  await t.engine.run();
+  await t.later(60 * MINUTE);
+  assert.equal(t.calls.submit, 1);
+  assert.equal(t.jobs[1].state, "queued");
+  t.jobs[1].available_at = new Date(0).toISOString();
+  await t.later(MINUTE);
+  await t.later(MINUTE);
+  assert.equal(t.calls.submit, 2);
+});
+
+test("the last frame goes to HappyWan after the cast and place, with its own instructions", async () => {
+  const bodies: Array<ReturnType<typeof buildHappyWanRequest>> = [];
+  const provider = createHappyWanProvider({
+    env,
+    signUrl: async (ref) => `https://files/${ref.storagePath}`,
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ output: { task_id: "t" } });
+    },
+  });
+  const frame = { bucket: "assets", storagePath: "last.jpg" };
+  await provider.submit({ id: "1", model: "happywan", params: { ...params, follows: { sceneId: "x", frame } } });
+  await provider.submit({ id: "2", model: "happywan", params: { ...params, follows: { sceneId: "x" } } });
+  await provider.submit({ id: "3", model: "happywan", params });
+  assert.deepEqual(bodies[0].input.media.map((item) => item.url), ["https://files/a.png", "https://files/b.png", "https://files/last.jpg"]);
+  assert.ok(bodies[0].input.media.every((item) => item.type === "reference_image"));
+  assert.match(bodies[0].input.prompt, /Image 3 is the last frame of the shot just before/);
+  assert.deepEqual(bodies[1], bodies[2], "with no frame, the request is what it always was");
+});
+
+test("the real video editor saves the very last frame, even when the sound runs longer", async () => {
+  await withTempFolder(async (folder) => {
+    const clip = path.join(folder, "clip.mp4");
+    const last = path.join(folder, "last.jpg");
+    // Red for two seconds, then blue for a fifth of a second.
+    await ffmpeg([
+      "-y", "-f", "lavfi", "-i", "color=red:s=90x160:r=25:d=2", "-f", "lavfi", "-i", "color=blue:s=90x160:r=25:d=0.2",
+      "-f", "lavfi", "-i", "sine=d=2.5", "-filter_complex", "[0][1]concat=n=2:v=1[v]", "-map", "[v]", "-map", "2:a", clip,
+    ]);
+    await ffmpeg(lastFrameArgs(clip, last));
+    const raw = path.join(folder, "pixel.rgb");
+    await ffmpeg(["-y", "-i", last, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
+    const [red, , blue] = await readFile(raw);
+    assert.ok(blue > 200 && red < 60, `expected blue, got red ${red}, blue ${blue}`);
+  });
 });

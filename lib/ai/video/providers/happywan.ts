@@ -5,6 +5,7 @@ import {
   type TakeJobParams,
   type VideoProvider,
 } from "./types";
+import { startFrom } from "@/lib/production/blocking";
 import { withImageReferences } from "./prompt";
 
 /** https://www.alibabacloud.com/help/en/model-studio/happywan-video-generation-api-reference */
@@ -66,11 +67,13 @@ export function buildHappyWanRequest(params: TakeJobParams, imageUrls: string[],
         .map((voice, i) => `Use Audio ${i + 1} only for ${voice.name}'s voice: its tone, pitch and accent, never its words.`)
         .join(" ")}`
     : "";
+  // The last frame of the shot before is sent after the cast and place pictures.
+  const start = params.follows?.frame ? startFrom(params.references.length + 1) : "";
   const prompt = `${withImageReferences(
     "happywan",
     params.prompt,
     params.references.map((ref) => ref.label),
-  )}${sound}${voices} No subtitles or captions.`;
+  )}${start}${sound}${voices} No subtitles or captions.`;
 
   if (prompt.length > MAX_PROMPT_CHARS) {
     throw new ProviderSubmitError("rejected", "HappyWan: this shot's prompt is too long.");
@@ -131,7 +134,7 @@ export function createHappyWanProvider(deps: {
       try {
         config = readHappyWanConfig(deps.env);
         const [images, voices] = await Promise.all([
-          Promise.all(params.references.map(deps.signUrl)),
+          Promise.all([...params.references, ...(params.follows?.frame ? [params.follows.frame] : [])].map(deps.signUrl)),
           Promise.all((params.voices ?? []).map(deps.signUrl)),
         ]);
         body = JSON.stringify(buildHappyWanRequest(params, images, voices));

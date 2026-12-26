@@ -339,5 +339,5 @@ export function MakeEpisodePanel({
 function checkingText(checks: MakeStatus["checks"]): string {
   if (checks.remaking.length) return `Making a clip again because it failed its check: ${checks.remaking.join(", ")}.`;
   if (checks.checking) return "Checking faces, picture and sound. You can close this page.";
-  return "You can close this page. Each clip is checked, then joined with music by itself.";
+  return "You can close this page. Each clip is checked, then joined with music by itself. Shots that carry on from each other are filmed one after another, so this can take longer.";
 }

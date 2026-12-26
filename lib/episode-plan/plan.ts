@@ -1,6 +1,7 @@
 import { GRADES, toBible, type SeriesBible } from "@/lib/episode-plan/series";
 import { CHECK_USD } from "@/lib/film/clip-review";
 import { soundUsd } from "@/lib/film/sound-plan";
+import { blockingOf, continuesShot, withoutBlocking, writeBlocking } from "@/lib/production/blocking";
 import { mentionsName } from "@/lib/production/name-match";
 import { EDIT_USD } from "@/lib/film/edit-rules";
 import { REVIEW_USD } from "@/lib/review/rules";
@@ -89,6 +90,13 @@ export function normalizePlan(
     const absent = people.filter((name) => !mentionsName(prompt, name));
     if (absent.length) prompt = `With ${absent.join(" and ")}. ${prompt}`;
     if (place && !mentionsName(prompt, place)) prompt = `Location: ${place}. ${prompt}`;
+    // The answer has its own fields for these. On the page they are lines in the shot's text.
+    const blocking = text(shot.blocking, 500);
+    prompt = writeBlocking(
+      prompt,
+      blocking || blockingOf(prompt),
+      index > 0 && (shot.continues === true || (!blocking && continuesShot(prompt))),
+    );
     const seconds = Math.round(Number(shot.seconds));
     return {
       beat: BEATS.find((beat) => beat === shot.beat) ?? "rising",
@@ -209,6 +217,8 @@ export const PLAN_SCHEMA = object({
       people: strings,
       place: STRING,
       prompt: STRING,
+      blocking: STRING,
+      continues: { type: "boolean" },
     }),
   },
 });
@@ -284,11 +294,24 @@ export function storyProblems(plan: EpisodePlan): string[] {
     if (spokenWords(shot.prompt) > shot.seconds * 2.5) {
       problems.push(`Shot ${n} has too many spoken words for ${shot.seconds} seconds.`);
     }
-    if (shot.prompt.length > 1800) problems.push(`Shot ${n} is too long. Keep it under 1500 characters.`);
+    if (withoutBlocking(shot.prompt).length > 1800) problems.push(`Shot ${n} is too long. Keep it under 1500 characters.`);
     if (shot.place && shot.place !== plan.shots[i - 1]?.place && seen.has(shot.place)) {
       problems.push(`Shot ${n} goes back to ${shot.place}. Keep shots in one place together if the story allows.`);
     }
     seen.add(shot.place);
+    const before = plan.shots[i - 1];
+    if (shot.people.length && !blockingOf(shot.prompt)) {
+      problems.push(`Shot ${n} does not say where people are. Fill in its blocking.`);
+    }
+    if (before && continuesShot(shot.prompt)) {
+      if (shot.place !== before.place) {
+        problems.push(`Shot ${n} is marked as carrying on from shot ${i}, but the place changes. Set continues to false, or keep the place.`);
+      }
+    } else if (before && shot.place === before.place && shot.people.some((name) => before.people.includes(name))) {
+      problems.push(
+        `Shot ${n} has the same place and people as shot ${i} but is not marked as carrying on. If no time passes, set continues to true and start from the positions shot ${i} ends on.`,
+      );
+    }
   });
   return problems;
 }
@@ -309,6 +332,10 @@ export function applyReview(
     const old = plan.shots[index];
     if (!old || !text(shot.prompt, 4000)) continue;
     const next = { ...old, ...shot } as PlanShot;
+    // A rewrite that says nothing about positions keeps the ones it had.
+    if (!text(shot.blocking, 500) && !blockingOf(next.prompt)) {
+      next.prompt = writeBlocking(next.prompt, blockingOf(old.prompt), continuesShot(old.prompt));
+    }
     const cast = Array.isArray(next.people) ? next.people : old.people;
     if (!cast.every((name) => people.some((known) => same(known, String(name))))) continue;
     if (!places.some((name) => same(name, String(next.place)))) continue;

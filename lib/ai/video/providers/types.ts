@@ -1,5 +1,6 @@
 import type { FilmFinishPlan } from "@/lib/film/sound-plan";
 
+import type { FollowsShot } from "@/lib/production/blocking";
 import type { VoiceReference } from "@/lib/production/voices";
 
 export type StoredReference = { label: string; bucket: string; storagePath: string };
@@ -11,6 +12,8 @@ export interface TakeJobParams {
   references: StoredReference[];
   /** Voice samples of the people who speak. Only HappyWan uses them. */
   voices?: VoiceReference[];
+  /** The shot this one carries straight on from. Only HappyWan uses its last frame. */
+  follows?: FollowsShot;
   durationSeconds: number;
   resolution: string;
   aspectRatio: "9:16" | "16:9";

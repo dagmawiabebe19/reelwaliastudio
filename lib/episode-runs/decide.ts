@@ -9,6 +9,8 @@ export type RunItem = {
   remadeUsd?: number;
   /** The first clip, kept in case the remake is no better. */
   fallbackTakeId?: string | null;
+  /** Nothing more will change this clip in this run, so the next shot can start from it. */
+  settled?: boolean;
   error?: string | null;
   /** The clip this redo replaces. It goes back in if the redo can't be made. */
   redoOf?: string | null;

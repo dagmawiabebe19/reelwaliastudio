@@ -22,6 +22,7 @@ import {
 } from "@/lib/episode-plan/plan";
 import { loadScript } from "@/lib/episode-plan/saved-script";
 import { toBible } from "@/lib/episode-plan/series";
+import { BLOCKING_WRITING } from "@/lib/production/blocking";
 import { ANIME_WRITING } from "@/lib/production/anime";
 import { lessonRules } from "@/lib/review/lessons";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
@@ -39,7 +40,7 @@ Answer with one JSON object and nothing else:
  "bible": {"synopsis": string, "look": string, "grade": "natural"|"warm"|"cool"|"moody"|"vivid", "music": string, "sound": string, "outline": [{"title": string, "logline": string}]},
  "cast": [{"name": string, "description": string, "wardrobe": string, "voice": string}],
  "places": [{"name": string, "description": string}],
- "shots": [{"title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
+ "shots": [{"title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string, "blocking": string, "continues": boolean}]}
 Number the shots from 1. Leave "fixes" as an empty list.
 
 Stay true to the source
@@ -82,7 +83,9 @@ Each shot prompt (this is all the video model sees)
 - Describe action in order, camera framing and movement, light and mood. A shot may contain 2 or 3 camera angles.
 - Write speech as: Name says "words". When someone speaks, repeat their voice description in the same words each time.
 - Include sound effects and room sound. No background music: the score is added later across the whole episode. No on-screen text or captions.
-- Never refer to other shots or earlier events by "again" or "same as before".`;
+- Never refer to other shots or earlier events by "again" or "same as before".
+
+${BLOCKING_WRITING}`;
 
 const REVIEW_SYSTEM = `You are a tough story editor for hit vertical microdramas. You get the user's source and a finished shot plan. Fix what is weak. Leave good shots alone.
 
@@ -93,15 +96,18 @@ Check, in this order
 4. Cliffhanger: the last second leaves a question unanswered.
 5. Dialogue: short, natural, and it fits the seconds. About 2 words per second.
 6. Continuity: clothes, voices, place names and who is present all agree, and each prompt makes sense alone.
-7. The listed problems found by the software.
+7. Blocking: walk through the shots in order as if you were in the room. When a shot carries straight on, everyone starts exactly where the shot before left them, on the same side, in the same pose. Fix any jump.
+8. The listed problems found by the software.
 
 Answer with one JSON object and nothing else:
 {"fixes": [string], "adaptation": {"hook": string, "cliffhanger": string},
- "shots": [{"number": number, "title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string}]}
+ "shots": [{"number": number, "title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string, "blocking": string, "continues": boolean}]}
 - shots: only the ones you rewrote, complete, numbered as in the plan. Use only people and places already in the plan. Seconds 5 to 20. Prompts under 1500 characters.
 - fixes: one short plain sentence per change, for someone who is not a filmmaker.
 - Leave every other text and list in the answer empty. Never repeat the plan.
-- If nothing needs fixing, leave "fixes" and "shots" as empty lists.`;
+- If nothing needs fixing, leave "fixes" and "shots" as empty lists.
+
+${BLOCKING_WRITING}`;
 
 type Known = { people: string[]; places: string[] };
 

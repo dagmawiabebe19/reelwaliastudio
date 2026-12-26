@@ -20,7 +20,9 @@ import { effectiveOrientation, getScene } from "@/lib/db/scenes";
 import { getSeries } from "@/lib/db/series";
 import { createTake, markTakeFailed } from "@/lib/db/takes";
 import { splitVoice } from "@/lib/episode-plan/plan";
+import { listCurrentScenes } from "@/lib/export/start-film";
 import { animeShotPrompt, isAnimeShow } from "@/lib/production/anime";
+import { continuesShot, HELD_UNTIL } from "@/lib/production/blocking";
 import { composeVideoPrompt, normalizeShotIntent } from "@/lib/production/prompts";
 import { resolveSceneReferences } from "@/lib/production/resolve-references";
 import { voicesForShot } from "@/lib/production/voices";
@@ -87,6 +89,11 @@ async function snapshotShot(
   const speaks = model.provider === "happywan" && audioMode === "full";
   const ingredients = speaks || anime ? await listIngredientsBySeries(params.seriesId) : [];
   const voices = speaks ? voicesForShot(scene.prompt ?? "", ingredients) : [];
+  const order =
+    model.provider === "happywan" && continuesShot(scene.prompt)
+      ? (await listCurrentScenes(params.episodeId)).scenes.map(({ id }) => id)
+      : [];
+  const before = order[order.indexOf(params.sceneId) - 1];
   const shot = [
     composeVideoPrompt({
       scenePrompt: scene.prompt?.trim() || scene.title,
@@ -102,6 +109,7 @@ async function snapshotShot(
     sceneId: params.sceneId,
     ...(voices.length ? { voices } : {}),
     ...(anime ? { anime } : {}),
+    ...(before ? { follows: { sceneId: before } } : {}),
     prompt: anime
       ? animeShotPrompt(
           shot,
@@ -175,6 +183,8 @@ export async function queueTakes(params: GenerateTakeParams, userId: string): Pr
       const queued = await videoJobStore.transition(job.id, "reserving", {
         state: "queued",
         reservation_id: reservationId,
+        // Waits for the last frame of the shot before.
+        ...(snapshot.follows ? { available_at: HELD_UNTIL } : {}),
       });
       if (!queued) throw new Error("This take was cancelled before it started.");
       takeIds.push(take.id);

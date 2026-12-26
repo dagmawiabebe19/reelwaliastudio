@@ -182,7 +182,7 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
   const db = createAdminClient();
   const items = run.items.map((item) => ({ ...item }));
   const failed: Array<{ title: string; error?: string }> = [];
-  let waiting = false;
+  const open = new Set<string>();
 
   for (const item of items) {
     const [{ data: take, error }, job] = item.takeId
@@ -198,9 +198,9 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
       take as { status: string; error_message: string | null } | null,
       job as unknown as { state: string; last_error: string | null } | null,
     );
-    if (decision.state === "waiting") waiting = true;
+    if (decision.state === "waiting") open.add(item.sceneId);
     if (decision.state === "ready" && (await reviewItem(run, items, item, take!.updated_at as string))) {
-      waiting = true;
+      open.add(item.sceneId);
     }
     if (decision.state === "failed" && item.fallbackTakeId) {
       // The remake didn't work out, so use the first clip.
@@ -220,7 +220,7 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
       await updateRun(run.id, { items });
       try {
         item.takeId = await makeAgain(run, item);
-        waiting = true;
+        open.add(item.sceneId);
         await updateRun(run.id, { items });
       } catch (failure) {
         const error = failure instanceof Error ? failure.message : decision.error;
@@ -230,7 +230,12 @@ async function advanceMaking(run: EpisodeRun): Promise<void> {
     }
   }
 
-  if (waiting) return;
+  const settled = items.filter((item) => !item.settled && !open.has(item.sceneId));
+  if (settled.length) {
+    for (const item of settled) item.settled = true;
+    await updateRun(run.id, { items });
+  }
+  if (open.size) return;
   if (failed.length) {
     await settleNotes(run.id, "open");
     await updateRun(run.id, { status: "attention", message: attentionMessage(failed) });
