@@ -49,7 +49,7 @@ export function sheetAnglePrompt(
   };
 
   const medium = options?.anime
-    ? `${ANIME_PICTURE} Draw it exactly like Image 1: same line weight, cel shading, eyes, skin tone and hair texture. Skin is never lightened. `
+    ? `${ANIME_PICTURE} Draw it exactly like Image 1: same line weight, cel shading, eyes, skin tone and hair texture. Keep earrings and hair accessories from Image 1 in every view. Skin is never lightened. `
     : "Real photograph, natural skin texture. ";
   const base =
     `Full-body picture of ${characterName}, the fictional person in Image 1, ${angleInstruction[angle]}. ${costumeNote} ` +

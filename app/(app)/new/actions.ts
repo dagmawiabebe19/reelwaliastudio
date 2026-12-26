@@ -11,7 +11,6 @@ import { createScenesBatch } from "@/lib/db/scenes";
 import { createScreenplay } from "@/lib/db/screenplays";
 import { createSeries, getSeries, slugifyTitle, updateSeries } from "@/lib/db/series";
 import { makeMissingPictures } from "@/lib/episode-plan/pictures";
-import { ANIME_REFERENCE_STYLE } from "@/lib/production/anime";
 import { finishPrompt, joinVoice, newOnes, normalizePlan, splitVoice } from "@/lib/episode-plan/plan";
 import { toBible } from "@/lib/episode-plan/series";
 import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
@@ -159,7 +158,6 @@ export async function approvePlanAction(input: {
       await updateSeries(seriesId, {
         default_orientation: input.film ? "landscape" : "portrait",
         bible,
-        ...(anime ? { reference_style: ANIME_REFERENCE_STYLE } : {}),
       });
       if (scriptPath) {
         const saved = await createScreenplay({

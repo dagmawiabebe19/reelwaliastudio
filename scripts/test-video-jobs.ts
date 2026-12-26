@@ -1434,7 +1434,7 @@ test("an anime clip names its style first and describes only the people in it", 
   assert.ok(prompt.includes(shot));
   assert.match(prompt, /Selam: 27, deep brown skin/);
   assert.doesNotMatch(prompt, /Dawit|nobody/);
-  assert.ok(prompt.length < 2200, String(prompt.length));
+  assert.ok(prompt.length < 2500, String(prompt.length));
   assert.equal(spokenWords(prompt), spokenWords(shot), "the added rules are never read as dialogue");
   assert.doesNotMatch(animeShotPrompt("An empty street.", people), /Who is in it/);
 });

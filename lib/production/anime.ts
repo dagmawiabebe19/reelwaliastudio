@@ -6,7 +6,7 @@ import { DEFAULT_REFERENCE_STYLE } from "@/lib/production/reference-style";
 
 export const isAnimeShow = (show: { bible?: unknown } | null | undefined): boolean => toBible(show?.bible).anime === true;
 
-/** Saved on the show, so every cast picture asks for the same drawing style. */
+/** Takes the place of the realistic style in every cast picture. */
 export const ANIME_REFERENCE_STYLE =
   "hand-drawn 2D anime, clean confident ink outlines of even weight, two-tone cel shading with hard shadow edges, flat colours, expressive eyes with the same highlights on everyone, natural adult proportions, a fictional person";
 
@@ -24,7 +24,7 @@ const ANIME_LOCK = [
   "Mouths move only while that person speaks, in time with the words. Hands have five fingers. Signs, screens and paper stay blank.",
 ].join(" ");
 
-const LOOK_CHARS = 420;
+const LOOK_CHARS = 700;
 
 /** Cut at a sentence or comma, so a description never ends mid-word. */
 function brief(text: string): string {
@@ -62,7 +62,7 @@ export function animePicturePrompt(prompt: string, input: { kind: string; look: 
       : "",
     prompt.replaceAll(DEFAULT_REFERENCE_STYLE, ANIME_REFERENCE_STYLE),
     place
-      ? "Painted anime background art: clear shapes, real depth, rich believable detail true to the place and its culture. Signs are blank."
+      ? "Painted anime background art: clear shapes, real depth, rich believable detail true to the place, its culture and its time. Add no symbols, crosses or emblems the description does not mention. Signs are blank."
       : "Skin tone, facial features, hair texture and hairstyle follow the description exactly, drawn with care and never lightened or swapped for a default anime face.",
     input.look ? `The show's drawing style${place ? "" : " (its line, shading and colours, not its light or setting)"}: ${input.look}` : "",
   ]
