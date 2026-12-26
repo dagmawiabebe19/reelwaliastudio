@@ -15,6 +15,8 @@ export interface TakeJobParams {
   resolution: string;
   aspectRatio: "9:16" | "16:9";
   audioMode: "off" | "full" | "ambient";
+  /** From an anime show, so the clip is checked as anime. */
+  anime?: boolean;
   /** We pay for this one: a customer's clip that our own check turned down, made again. */
   free?: boolean;
 }

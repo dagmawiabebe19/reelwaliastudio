@@ -131,6 +131,7 @@ async function planFinish(input: {
     grade: version?.grade ? toGrade(version.grade) : bible.grade,
     music: version?.music || bible.music,
     sound: version?.sound || bible.sound,
+    ...(bible.anime ? { anime: true } : {}),
     ...(ad ? { ad: { seconds: ad.seconds, product: ad.product, card: ad.card } } : {}),
     places: (places.data ?? []) as Array<{ name: string; description: string | null }>,
     musicNotes: [

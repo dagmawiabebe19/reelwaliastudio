@@ -11,6 +11,7 @@ import { createScenesBatch } from "@/lib/db/scenes";
 import { createScreenplay } from "@/lib/db/screenplays";
 import { createSeries, getSeries, slugifyTitle, updateSeries } from "@/lib/db/series";
 import { makeMissingPictures } from "@/lib/episode-plan/pictures";
+import { ANIME_REFERENCE_STYLE } from "@/lib/production/anime";
 import { finishPrompt, joinVoice, newOnes, normalizePlan, splitVoice } from "@/lib/episode-plan/plan";
 import { toBible } from "@/lib/episode-plan/series";
 import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
@@ -26,6 +27,7 @@ import { parseUuid } from "@/lib/validation/uuid";
 export async function writePlanAction(input: {
   seriesId: string | null;
   film: boolean;
+  anime: boolean;
   source: string;
   title: string;
   /** The uploaded screenplay's words. A show that exists uses its saved one. */
@@ -56,6 +58,7 @@ export async function writePlanAction(input: {
       script,
       seriesId: input.seriesId,
       film: Boolean(input.film),
+      anime: input.anime === true,
     });
   } catch (error) {
     return formatActionError(error, "The plan could not be written.");
@@ -66,6 +69,7 @@ export async function writePlanAction(input: {
 export async function reviewPlanAction(input: {
   seriesId: string | null;
   film: boolean;
+  anime: boolean;
   source: string;
   script: string;
   plan: unknown;
@@ -85,6 +89,7 @@ export async function reviewPlanAction(input: {
       script: String(input.script ?? "").trim().slice(0, MAX_SCREENPLAY_CHARS),
       seriesId: input.seriesId,
       film: Boolean(input.film),
+      anime: input.anime === true,
       plan: input.plan,
     });
   } catch (error) {
@@ -97,6 +102,7 @@ export async function approvePlanAction(input: {
   seriesId: string | null;
   showTitle: string;
   film: boolean;
+  anime: boolean;
   script: { name: string; text: string } | null;
   plan: unknown;
 }) {
@@ -123,10 +129,12 @@ export async function approvePlanAction(input: {
     const showTitle = String(input.showTitle ?? "").trim().slice(0, 120);
     // The show's look is set by its first episode and reused after that.
     const savedBible = toBible(series?.bible);
+    const anime = seriesId ? savedBible.anime === true : input.anime === true;
     const bible = {
       ...(savedBible.look ? savedBible : plan.bible),
       // The episode's own line is the fallback, so a new show is never without one.
       synopsis: savedBible.synopsis || plan.bible.synopsis || (seriesId ? "" : plan.logline),
+      anime,
     };
     const wardrobe = new Map(
       plan.cast.map((person) => [
@@ -151,6 +159,7 @@ export async function approvePlanAction(input: {
       await updateSeries(seriesId, {
         default_orientation: input.film ? "landscape" : "portrait",
         bible,
+        ...(anime ? { reference_style: ANIME_REFERENCE_STYLE } : {}),
       });
       if (scriptPath) {
         const saved = await createScreenplay({

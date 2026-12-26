@@ -38,6 +38,7 @@ import type { GenerateImageInput } from "@/lib/ai/image/types";
 import { getIngredient } from "@/lib/db/ingredients";
 import { splitVoice } from "@/lib/episode-plan/plan";
 import { getSeries } from "@/lib/db/series";
+import { isAnimeShow } from "@/lib/production/anime";
 import { normalizeReferenceStyle } from "@/lib/production/reference-style";
 
 const SHEET_ANGLES: SheetAngle[] = [
@@ -224,6 +225,7 @@ async function runSheetGenerationCore(
       throwIfAborted(options?.abortSignal);
       const prompt = sheetAnglePrompt(angle, characterName, costumeNote, {
         referenceStyle,
+        anime: isAnimeShow(series),
       });
       return generateSheetAngle({
         sheetId,

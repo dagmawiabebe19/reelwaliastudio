@@ -214,6 +214,7 @@ async function readBrief(work: Work, chosen: string[], ideas: string): Promise<P
     })),
     places: places.map((row) => ({ name: row.name, description: row.description ?? "" })),
     ideas,
+    ...(bible.anime ? { anime: true } : {}),
     files,
     ids: picked.map((row) => row.id),
   };

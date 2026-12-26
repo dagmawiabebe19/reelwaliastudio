@@ -14,11 +14,40 @@ import {
 import { withImageRetries } from "@/lib/ai/generation/image-retry";
 import { defaultAspectRatioForIngredients } from "@/lib/production/prompts";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
-import { createAsset, findUnattachedPicture } from "@/lib/db/assets";
-import { getIngredient, updateIngredient } from "@/lib/db/ingredients";
+import { createAsset, findUnattachedPicture, getAsset } from "@/lib/db/assets";
+import { getIngredient, listIngredientsBySeries, updateIngredient } from "@/lib/db/ingredients";
+import { getSeries } from "@/lib/db/series";
+import { toBible } from "@/lib/episode-plan/series";
+import { ANIME_PICTURE, animePicturePrompt, isAnimeShow } from "@/lib/production/anime";
+import { getSignedUrl } from "@/lib/storage/signed-url";
 import type { GenerationProgressCallback } from "@/lib/generation/progress";
 
-async function runIngredientImageCore(input: {
+/** Every cast, place and outfit picture passes here, so none can miss an anime show's drawing style. */
+async function inShowStyle<T extends { ingredientId: string; prompt: string; refImageUrls?: string[] }>(input: T): Promise<T> {
+  const item = await getIngredient(input.ingredientId);
+  const series = item ? await getSeries(item.series_id) : null;
+  if (!item || !isAnimeShow(series)) return input;
+  let anchor: string | null = null;
+  if (!input.refImageUrls?.length && (item.kind === "character" || item.kind === "location")) {
+    // The show's first finished drawing of this kind. An uploaded photo is never used as the style.
+    const earlier = (await listIngredientsBySeries(item.series_id))
+      .filter((other) => other.kind === item.kind && other.id !== item.id && other.primary_asset_id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    for (const other of earlier.slice(0, 4)) {
+      const asset = await getAsset(other.primary_asset_id!);
+      if (!asset?.prompt?.startsWith(ANIME_PICTURE)) continue;
+      anchor = await getSignedUrl(asset.bucket, asset.storage_path);
+      if (anchor) break;
+    }
+  }
+  return {
+    ...input,
+    prompt: animePicturePrompt(input.prompt, { kind: item.kind, look: toBible(series?.bible).look, anchor: Boolean(anchor) }),
+    ...(anchor ? { refImageUrls: [anchor] } : {}),
+  };
+}
+
+async function runIngredientImageCore(request: {
   ingredientId: string;
   prompt: string;
   refImageUrls?: string[];
@@ -28,6 +57,7 @@ async function runIngredientImageCore(input: {
   ownerId?: string;
   markFalSafeStyled?: boolean;
 }): Promise<{ status: "ready" }> {
+  const input = await inShowStyle(request);
   // A picture that was made but never attached is already paid for, so use it.
   const paid = await findUnattachedPicture(input.ingredientId, input.prompt);
   if (paid) {
@@ -193,8 +223,6 @@ export async function queueIngredientImageGeneration(input: {
 export async function getIngredientRefUrl(ingredientId: string): Promise<string | null> {
   const ingredient = await getIngredient(ingredientId);
   if (!ingredient?.primary_asset_id) return null;
-  const { getAsset } = await import("@/lib/db/assets");
-  const { getSignedUrl } = await import("@/lib/storage/signed-url");
   const asset = await getAsset(ingredient.primary_asset_id);
   if (!asset) return null;
   return getSignedUrl(asset.bucket, asset.storage_path);
@@ -217,7 +245,6 @@ export async function buildIngredientImageRetryInput(
   const { LOCATION_ESTABLISHING_PREFIX, costumePreviewPrompt } = await import(
     "@/lib/production/prompts"
   );
-  const { getSeries } = await import("@/lib/db/series");
   const { normalizeReferenceStyle } = await import("@/lib/production/reference-style");
 
   switch (ingredient.kind) {

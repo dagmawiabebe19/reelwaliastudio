@@ -10,6 +10,7 @@ import type { EpisodeRun } from "@/lib/episode-runs/decide";
 import { CHECK_USD, readReview, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
 import { inspectArgs, readInspection } from "@/lib/film/ffmpeg-args";
+import { ANIME_CHECK, ANIME_HOLD_SECONDS } from "@/lib/production/anime";
 import { probeMp4 } from "@/lib/media/mp4-probe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findVideoJob } from "@/lib/video-jobs/store";
@@ -56,7 +57,7 @@ async function look(input: {
     const response = await new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 }).messages.create({
       model: MODEL,
       max_tokens: 500,
-      system: SYSTEM,
+      system: input.params.anime ? SYSTEM + ANIME_CHECK : SYSTEM,
       messages: [
         {
           role: "user",
@@ -111,6 +112,7 @@ async function inspect(
       height: info.height,
       wantsSound: params.audioMode !== "off",
       hasSound: info.hasAudio,
+      ...(params.anime ? { holdSeconds: ANIME_HOLD_SECONDS } : {}),
     });
     // A broken file needs no second opinion.
     if (measured.serious) return { ...measured, fix: null };
@@ -134,7 +136,9 @@ async function inspect(
     };
     const seconds = info.durationSeconds ?? params.durationSeconds;
     const frames: Buffer[] = [];
-    for (const [index, part] of [0.08, 0.36, 0.64, 0.92].entries()) {
+    // Drawings drift in the middle of a clip, so anime gets a closer look.
+    const moments = params.anime ? [0.04, 0.22, 0.4, 0.58, 0.76, 0.94] : [0.08, 0.36, 0.64, 0.92];
+    for (const [index, part] of moments.entries()) {
       frames.push(await shrink(file, `frame-${index}.jpg`, seconds * part));
     }
     // One picture per person or place is enough to compare.

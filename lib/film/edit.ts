@@ -28,6 +28,7 @@ import { listen } from "@/lib/film/listen";
 import { renderEdit } from "@/lib/film/render-edit";
 import type { FilmFinishPlan } from "@/lib/film/sound-plan";
 import type { FilmFinish } from "@/lib/film/store";
+import { ANIME_HOLD_SECONDS } from "@/lib/production/anime";
 import { probeMp4 } from "@/lib/media/mp4-probe";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -143,6 +144,9 @@ export async function editFilm(film: FilmFinish, paid: (usd: number) => Promise<
     const found = readFootage(measured, seconds);
     const footage: Footage = {
       ...found,
+      faults: found.faults.filter(
+        (fault) => !brief.anime || fault.kind !== "frozen" || fault.end - fault.start >= ANIME_HOLD_SECONDS,
+      ),
       seconds,
       lines: heard ?? [],
       clips: placeClips(plan, found.cuts, seconds),
@@ -185,6 +189,9 @@ export async function editFilm(film: FilmFinish, paid: (usd: number) => Promise<
           `${brief.ad ? "Ad" : "Episode"}: ${brief.title}`,
           brief.logline ? `Story: ${brief.logline}` : "",
           list("The director's notes, follow every one:", (plan.editNotes ?? []).map((note) => `- ${note}`)),
+          brief.anime
+            ? "This is hand-drawn anime. Held poses are deliberate: let a strong one land. Cut any moment where the drawing style, a face, skin tone or hair changes."
+            : "",
           "The footage:",
         ]
           .filter(Boolean)

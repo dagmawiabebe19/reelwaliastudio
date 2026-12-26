@@ -7,6 +7,9 @@ import { adCost, adProblems, applyAdReview, canFit, fitSeconds, normalizeAdPlan,
 import { AD_SCHEMA } from "@/lib/ads/prompts";
 import { adFileName, isAd } from "@/lib/ads/settings";
 import { systemFor } from "@/lib/film/exec-note";
+import { ANIME_HOLD_SECONDS, ANIME_PICTURE, ANIME_REFERENCE_STYLE, animePicturePrompt, animeShotPrompt, isAnimeShow } from "@/lib/production/anime";
+import { sheetAnglePrompt } from "@/lib/production/prompts";
+import { DEFAULT_REFERENCE_STYLE } from "@/lib/production/reference-style";
 import { readFont } from "@/lib/artwork/font";
 import { ART_USD, artFileName, artUsd, bannerPrompt, fitTitle, posterPrompt, readArtRequest, TITLE_BOX } from "@/lib/artwork/rules";
 import assert from "node:assert/strict";
@@ -1394,4 +1397,62 @@ test("a real ad ends on its end card at exactly the booked length, in the brand'
     const seen = await colour("final.mp4", 28);
     assert.ok(seen.every((value, i) => Math.abs(value - wanted[i]) < 9), String(seen));
   });
+});
+
+test("anime is saved on the show, and every other show stays realistic", () => {
+  assert.equal(isAnimeShow({ bible: toBible(toBible({ look: "x", anime: true })) }), true);
+  for (const bible of [null, {}, { anime: false }, { anime: "true" }, { ad: adSettings }]) assert.equal(isAnimeShow({ bible }), false);
+  assert.equal("anime" in toBible({ look: "x" }), false);
+});
+
+test("every anime picture asks for a drawing, never a photograph", () => {
+  const headshot = buildCharacterHeadshotPrompt("Selam, 27, deep brown skin, tight black curls", { referenceStyle: DEFAULT_REFERENCE_STYLE });
+  const first = animePicturePrompt(headshot, { kind: "character", look: "Amber palette", anchor: false });
+  assert.ok(first.startsWith(ANIME_PICTURE));
+  assert.match(first, /deep brown skin, tight black curls/);
+  assert.match(first, /never lightened/);
+  assert.ok(first.includes(ANIME_REFERENCE_STYLE));
+  assert.doesNotMatch(first, /real photograph|visible pores|Image 1/);
+  assert.match(animePicturePrompt(headshot, { kind: "character", look: "", anchor: true }), /Do not copy the face, skin tone/);
+  const place = animePicturePrompt("A cafe", { kind: "location", look: "", anchor: true });
+  assert.match(place, /Do not copy the place/);
+  assert.doesNotMatch(place, /Skin tone/);
+
+  const angle = (options: Parameters<typeof sheetAnglePrompt>[3]) => sheetAnglePrompt("back", "Selam", "Plain shirt.", options);
+  for (const referenceStyle of [null, DEFAULT_REFERENCE_STYLE, ANIME_REFERENCE_STYLE]) {
+    assert.match(angle({ anime: true, referenceStyle }), /2D anime/);
+    assert.doesNotMatch(angle({ anime: true, referenceStyle }), /real photograph|visible pores/i);
+  }
+  assert.match(angle({ referenceStyle: DEFAULT_REFERENCE_STYLE }), /Real photograph, natural skin texture\./);
+});
+
+test("an anime clip names its style first and describes only the people in it", () => {
+  const shot = 'Selam in the Cafe says "Stay."';
+  const people = [{ name: "Selam", look: `27, deep brown skin. ${"Long braids, ".repeat(80)}` }, { name: "Dawit", look: "35, short beard" }, { name: "Sel", look: "nobody" }];
+  const prompt = animeShotPrompt(shot, people);
+  assert.match(prompt, /^Premium hand-drawn 2D anime/);
+  assert.ok(prompt.includes(shot));
+  assert.match(prompt, /Selam: 27, deep brown skin/);
+  assert.doesNotMatch(prompt, /Dawit|nobody/);
+  assert.ok(prompt.length < 2200, String(prompt.length));
+  assert.equal(spokenWords(prompt), spokenWords(shot), "the added rules are never read as dialogue");
+  assert.doesNotMatch(animeShotPrompt("An empty street.", people), /Who is in it/);
+});
+
+test("the checks accept held drawings in anime and still catch a stuck clip", () => {
+  const log = "freeze_start: 2\nfreeze_duration: 3.5\nfreeze_start: 8\nfreeze_duration: 6";
+  assert.equal(readFilmFaults(log, 60).length, 2);
+  assert.deepEqual(readFilmFaults(log, 60, ANIME_HOLD_SECONDS).map((note) => note.at), [8]);
+  const clip = { seconds: 10, actualSeconds: 10, portrait: true, width: 720, height: 1280, wantsSound: false, hasSound: false };
+  const held = "freeze_duration: 3.5";
+  assert.equal(readInspection(held, clip).problems.length, 1);
+  assert.equal(readInspection(held, { ...clip, holdSeconds: ANIME_HOLD_SECONDS }).problems.length, 0);
+  assert.equal(readInspection("freeze_duration: 9", { ...clip, holdSeconds: ANIME_HOLD_SECONDS }).serious, true);
+  assert.match(systemFor(undefined, true), /2D anime/);
+  assert.doesNotMatch(systemFor(undefined), /anime/);
+  const art = { title: "T", story: "s", look: "", ideas: "", people: [{ name: "Selam", description: "27", outfit: "" }], places: [] };
+  for (const make of [posterPrompt, bannerPrompt]) {
+    assert.doesNotMatch(make({ ...art, anime: true }), /Photorealistic/);
+    assert.match(make(art), /Photorealistic/);
+  }
 });

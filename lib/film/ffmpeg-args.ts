@@ -208,12 +208,17 @@ export function readInspection(
     height: number | null;
     wantsSound: boolean;
     hasSound: boolean;
+    /** Seconds the picture may hold still, as anime does on purpose. */
+    holdSeconds?: number;
   },
 ): { serious: boolean; problems: string[] } {
   const serious: string[] = [];
   const minor: string[] = [];
   const black = sum(log, /black_duration:([\d.]+)/g);
-  const frozen = sum(log, /freeze_duration: ([\d.]+)/g);
+  const frozen = [...log.matchAll(/freeze_duration: ([\d.]+)/g)]
+    .map((match) => Number(match[1]))
+    .filter((length) => length >= (expected.holdSeconds ?? 0))
+    .reduce((total, length) => total + length, 0);
   const loudest = Number(log.match(/max_volume: (-?[\d.]+) dB/)?.[1]);
   const { actualSeconds, width, height } = expected;
 

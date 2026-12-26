@@ -17,13 +17,14 @@ export function IdeaBox() {
     showTitle: EMPTY_DRAFT.showTitle,
     source: EMPTY_DRAFT.source,
     script: EMPTY_DRAFT.script,
+    anime: EMPTY_DRAFT.anime,
   });
   const [unfinished, setUnfinished] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = readDraft(null);
     if (saved?.plan) setUnfinished(saved.showTitle || saved.plan.title);
-    else if (saved) setStory({ showTitle: saved.showTitle, source: saved.source, script: saved.script });
+    else if (saved) setStory({ showTitle: saved.showTitle, source: saved.source, script: saved.script, anime: saved.anime });
     router.prefetch("/new");
   }, [router]);
 

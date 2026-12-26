@@ -98,7 +98,10 @@ export function NewStory({
   async function check(from: Draft, current: EpisodePlan) {
     setBusy("checking");
     try {
-      const result = await reviewPlanAction({ seriesId: showId, film,
+      const result = await reviewPlanAction({
+        seriesId: showId,
+        film,
+        anime: from.anime,
         source: from.source,
         script: from.script?.text ?? "",
         plan: current,
@@ -118,6 +121,7 @@ export function NewStory({
       const result = await writePlanAction({
         seriesId: showId,
         film: show?.film ?? from.film,
+        anime: from.anime,
         source: from.source,
         title: from.showTitle.trim(),
         script: from.script?.text ?? "",
@@ -146,6 +150,7 @@ export function NewStory({
         seriesId: showId,
         showTitle: draft.showTitle,
         film: draft.film,
+        anime: draft.anime,
         script: draft.script && { name: draft.script.name, text: draft.script.text },
         plan,
       });
@@ -235,7 +240,8 @@ export function NewStory({
     <div className="space-y-6 pb-24">
       <header>
         <p className="text-sm text-muted">
-          {show ? `${show.title} · ` : ""}Step 1 of 3: check the script and cast
+          {show ? `${show.title} · ` : ""}
+          {(show ? show.bible.anime : draft.anime) ? "Anime · " : ""}Step 1 of 3: check the script and cast
         </p>
         {!show ? (
           <input

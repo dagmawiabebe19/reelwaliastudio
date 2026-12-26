@@ -8,7 +8,12 @@ import type { Draft } from "@/lib/episode-plan/draft";
 import { readPdf } from "@/lib/episode-plan/read-pdf";
 import { MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
 
-type Story = Pick<Draft, "showTitle" | "source" | "script">;
+type Story = Pick<Draft, "showTitle" | "source" | "script" | "anime">;
+
+const STYLES = [
+  { anime: false, label: "Realistic", note: "Looks filmed with real actors." },
+  { anime: true, label: "Anime", note: "Hand-drawn 2D. Costs about the same to make." },
+];
 
 /** Title, idea and screenplay for a new series. Used on Home and on the new series page. */
 export function StoryFields({
@@ -38,6 +43,29 @@ export function StoryFields({
 
   return (
     <div className="space-y-4">
+      <fieldset>
+        <legend className="mb-1 block text-sm font-medium text-foreground">Style</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {STYLES.map((style) => (
+            <label
+              key={style.label}
+              className="flex cursor-pointer gap-3 rounded-lg border border-border bg-surface-elevated px-3 py-2.5 text-sm focus-within:border-foreground has-[:checked]:border-foreground"
+            >
+              <input
+                type="radio"
+                name="show-style"
+                className="mt-1 accent-current"
+                checked={value.anime === style.anime}
+                onChange={() => onChange({ anime: style.anime })}
+              />
+              <span>
+                <span className="block font-medium text-foreground">{style.label}</span>
+                <span className="block text-muted">{style.note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="block">
         <span className="mb-1 block text-sm font-medium text-foreground">Title</span>
         <input

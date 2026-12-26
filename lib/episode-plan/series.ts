@@ -14,6 +14,8 @@ export type SeriesBible = {
   outline: OutlineEpisode[];
   /** Put away: left out of the home page and show lists. Nothing is deleted. */
   hidden?: boolean;
+  /** Drawn as 2D anime. Chosen when the show is made, and never changed after. */
+  anime?: boolean;
   /** Only on an ad: its length, end card and two versions. */
   ad?: AdSettings;
 };
@@ -47,6 +49,7 @@ export function toBible(raw: unknown): SeriesBible {
       .map((item) => ({ title: text(item?.title, 120), logline: text(item?.logline, 400) }))
       .filter((item) => item.title || item.logline),
     ...(input.hidden === true ? { hidden: true } : {}),
+    ...(input.anime === true ? { anime: true } : {}),
     ...(ad ? { ad } : {}),
   };
 }

@@ -22,6 +22,7 @@ import {
 } from "@/lib/episode-plan/plan";
 import { loadScript } from "@/lib/episode-plan/saved-script";
 import { toBible } from "@/lib/episode-plan/series";
+import { ANIME_WRITING } from "@/lib/production/anime";
 import { lessonRules } from "@/lib/review/lessons";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 
@@ -105,7 +106,7 @@ Answer with one JSON object and nothing else:
 type Known = { people: string[]; places: string[] };
 
 /** Everything the writer should know about the show. */
-async function loadShow(userId: string, seriesId: string | null, film: boolean) {
+async function loadShow(userId: string, seriesId: string | null, film: boolean, newAnime: boolean) {
   const [series, ingredients, memory, prior, lessons] = seriesId
     ? await Promise.all([
         getSeries(seriesId),
@@ -124,6 +125,7 @@ async function loadShow(userId: string, seriesId: string | null, film: boolean) 
   const context = [
     series ? `Show: ${series.title}` : "This is a new show.",
     film ? "Format: wide 16:9 film." : "Format: vertical 9:16 for phones. Frame people close.",
+    (series ? bible.anime : newAnime) ? ANIME_WRITING : "",
     bible.look ? `The show's bible:\n${JSON.stringify(bible)}` : "The show has no bible yet.",
     series?.brief_markdown ? `Show notes:\n${series.brief_markdown.slice(0, 4000)}` : "",
     memory ? `What to remember:\n${memory.slice(0, 4000)}` : "",
@@ -251,9 +253,11 @@ export async function writeEpisodePlan(input: {
   script: string;
   seriesId: string | null;
   film: boolean;
+  /** Only for a new show. One that exists keeps its own style. */
+  anime: boolean;
 }): Promise<{ plan: EpisodePlan; usd: number }> {
   const [{ context, known }, script] = await Promise.all([
-    loadShow(input.userId, input.seriesId, input.film),
+    loadShow(input.userId, input.seriesId, input.film, input.anime),
     input.seriesId ? loadScript(input.seriesId) : input.script,
   ]);
   const { answer, usd } = await askWriter({
@@ -280,10 +284,12 @@ export async function reviewEpisodePlan(input: {
   script: string;
   seriesId: string | null;
   film: boolean;
+  /** Only for a new show. One that exists keeps its own style. */
+  anime: boolean;
   plan: unknown;
 }): Promise<{ plan: EpisodePlan; fixes: string[]; usd: number }> {
   const [{ context, known }, script] = await Promise.all([
-    loadShow(input.userId, input.seriesId, input.film),
+    loadShow(input.userId, input.seriesId, input.film, input.anime),
     input.seriesId ? loadScript(input.seriesId) : input.script,
   ]);
   const plan = normalizePlan(input.plan, known);

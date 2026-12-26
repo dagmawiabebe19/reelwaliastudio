@@ -137,7 +137,7 @@ export function readExecNotes(answer: string, seconds: number): FoundNote[] {
 }
 
 /** Faults a machine can measure, with the second they start. */
-export function readFilmFaults(log: string, seconds: number): FoundNote[] {
+export function readFilmFaults(log: string, seconds: number, holdSeconds = 0): FoundNote[] {
   const found: FoundNote[] = [];
   for (const match of log.matchAll(/black_start:([\d.]+) black_end:([\d.]+) black_duration:([\d.]+)/g)) {
     // A fade to black at the end is a choice, not a fault.
@@ -153,6 +153,7 @@ export function readFilmFaults(log: string, seconds: number): FoundNote[] {
   const freezes = [...log.matchAll(/freeze_start: ([\d.]+)/g)].map((match) => Number(match[1]));
   const lengths = [...log.matchAll(/freeze_duration: ([\d.]+)/g)].map((match) => Number(match[1]));
   freezes.forEach((at, index) =>
+    (lengths[index] ?? seconds - at) >= holdSeconds &&
     found.push({
       at,
       body: `The picture freezes${lengths[index] ? ` for ${lengths[index].toFixed(1)} seconds` : ""}.`,

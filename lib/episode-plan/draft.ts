@@ -5,6 +5,7 @@ import type { Script } from "@/lib/episode-plan/screenplay";
 export type Draft = {
   showTitle: string;
   film: boolean;
+  anime: boolean;
   source: string;
   /** The uploaded screenplay. When set, `source` is only notes about it. */
   script: Script | null;
@@ -13,7 +14,7 @@ export type Draft = {
   fixes: string[] | null;
 };
 
-export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, source: "", script: null, plan: null, fixes: null };
+export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, anime: false, source: "", script: null, plan: null, fixes: null };
 /** Set by Home so the next page starts writing. Removed before it starts, so it runs once. */
 const START_KEY = "reelwalia-start-writing";
 export const draftKey = (showId: string | null) =>

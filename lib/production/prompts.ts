@@ -1,4 +1,6 @@
 import type { AspectRatio } from "@/lib/ai/registry";
+import { ANIME_PICTURE, ANIME_REFERENCE_STYLE } from "@/lib/production/anime";
+import { DEFAULT_REFERENCE_STYLE } from "@/lib/production/reference-style";
 
 export const CHARACTER_HEADSHOT_PREFIX =
   "Clean neutral studio headshot of a fictional person, not resembling any real individual. Plain seamless gray studio background, even soft lighting, neutral expression, front-facing, shoulders visible. No props, no cinematic styling, no dramatic mood, no text, no watermark. Character: ";
@@ -36,7 +38,7 @@ export function sheetAnglePrompt(
   angle: SheetAngle,
   characterName: string,
   costumeNote: string,
-  options?: { referenceStyle?: string | null },
+  options?: { referenceStyle?: string | null; anime?: boolean },
 ): string {
   const angleInstruction: Record<SheetAngle, string> = {
     front: "front-facing view, looking straight at the camera",
@@ -46,12 +48,17 @@ export function sheetAnglePrompt(
     back: "back view facing away from camera",
   };
 
+  const medium = options?.anime
+    ? `${ANIME_PICTURE} Draw it exactly like Image 1: same line weight, cel shading, eyes, skin tone and hair texture. Skin is never lightened. `
+    : "Real photograph, natural skin texture. ";
   const base =
     `Full-body picture of ${characterName}, the fictional person in Image 1, ${angleInstruction[angle]}. ${costumeNote} ` +
-    "Keep the face, age, hair and build from Image 1 exactly. Real photograph, natural skin texture. " +
+    "Keep the face, age, hair and build from Image 1 exactly. " +
+    medium +
     "Clean neutral seamless studio background, even lighting. One person, one view, one picture. No props, no text.";
 
-  const style = options?.referenceStyle?.trim();
+  const saved = options?.referenceStyle?.trim();
+  const style = options?.anime && (!saved || saved === DEFAULT_REFERENCE_STYLE) ? ANIME_REFERENCE_STYLE : saved;
   if (!style) return base;
   return `${base} Style: ${style}.`;
 }

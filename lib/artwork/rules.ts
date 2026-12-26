@@ -59,6 +59,7 @@ export type ArtBrief = {
   people: ArtPerson[];
   places: Array<{ name: string; description: string }>;
   ideas: string;
+  anime?: boolean;
 };
 
 const short = (value: string, max: number) => value.replace(/\s+/g, " ").trim().slice(0, max);
@@ -80,13 +81,15 @@ export function posterPrompt(brief: ArtBrief): string {
     brief.look ? `The show's look: ${short(brief.look, 500)}` : "",
     `The reference pictures:\n${[...people, ...places].join("\n")}`,
     people.length
-      ? "Everyone listed is in the poster exactly once and nobody else has a visible face. Match each face, age, skin tone, hair and build to that person's picture so they are recognisable as the same actor. A reference picture may show several views of one person."
+      ? "Everyone listed is in the poster exactly once and nobody else has a visible face. Match each face, age, skin tone, hair and build to that person's picture so they are recognisable as the same person. A reference picture may show several views of one person."
       : "No people. The place itself carries the mood.",
     people.length > 1
       ? "Compose it like a studio one-sheet: the first person is the lead and the largest, the others are arranged around them by size and depth so the relationships and conflict read at a glance. Vary who looks at camera and who looks at whom. No line-up, no grid, no copies of the reference poses."
       : "Compose it like a studio one-sheet, with one strong silhouette and one clear emotion. Do not copy the reference pose.",
     places.length ? "Build the world behind them from the place pictures, with real depth." : "",
-    "Photorealistic, one coherent light source, motivated rim light, rich natural skin texture, controlled colour palette, fine detail in hands and fabric. It must still read at thumbnail size.",
+    brief.anime
+      ? "Hand-drawn 2D anime key visual in exactly the drawing style of the pictures: clean ink lines, cel shading, painted background, dramatic light, controlled colour palette. Skin tones and hair stay exactly as in the pictures. Never photoreal, never 3D. It must still read at thumbnail size."
+      : "Photorealistic, one coherent light source, motivated rim light, rich natural skin texture, controlled colour palette, fine detail in hands and fabric. It must still read at thumbnail size.",
     "Layout: keep every face in the upper two thirds and inside the middle 80 percent of the width. The bottom quarter is calm and darker, with clothing, shadow or ground only, because the title goes there. Fill the frame to every edge.",
     NO_TEXT,
     brief.ideas ? `The director also asks: ${short(brief.ideas, 600)}` : "",
@@ -104,7 +107,9 @@ export function bannerPrompt(brief: ArtBrief): string {
       ? `The pictures after it show the cast, for their faces only: ${brief.people.map((person, index) => `picture ${index + 2} is ${person.name}`).join(", ")}. Everyone in picture 1 appears exactly once, and nobody is added.`
       : "",
     "Layout: the people are grouped in the right 55 percent of the frame, with faces between 12 and 70 percent of the height. The left 42 percent is calm, darker background without people or bright detail, because the title goes there. Nothing important touches the top or bottom edge.",
-    "Photorealistic, same finish as picture 1. Fill the frame to every edge.",
+    brief.anime
+      ? "Hand-drawn 2D anime, same drawing style and finish as picture 1. Fill the frame to every edge."
+      : "Photorealistic, same finish as picture 1. Fill the frame to every edge.",
     NO_TEXT,
     brief.ideas ? `The director also asks: ${short(brief.ideas, 600)}` : "",
   ]

@@ -19,6 +19,8 @@ import { listIngredientsBySeries } from "@/lib/db/ingredients";
 import { effectiveOrientation, getScene } from "@/lib/db/scenes";
 import { getSeries } from "@/lib/db/series";
 import { createTake, markTakeFailed } from "@/lib/db/takes";
+import { splitVoice } from "@/lib/episode-plan/plan";
+import { animeShotPrompt, isAnimeShow } from "@/lib/production/anime";
 import { composeVideoPrompt, normalizeShotIntent } from "@/lib/production/prompts";
 import { resolveSceneReferences } from "@/lib/production/resolve-references";
 import { voicesForShot } from "@/lib/production/voices";
@@ -81,24 +83,33 @@ async function snapshotShot(
 
   const audioMode =
     params.audioMode ?? normalizeSeedanceAudioMode(scene.audio_mode) ?? "ambient";
-  const voices =
-    model.provider === "happywan" && audioMode === "full"
-      ? voicesForShot(scene.prompt ?? "", await listIngredientsBySeries(params.seriesId))
-      : [];
+  const anime = isAnimeShow(series);
+  const speaks = model.provider === "happywan" && audioMode === "full";
+  const ingredients = speaks || anime ? await listIngredientsBySeries(params.seriesId) : [];
+  const voices = speaks ? voicesForShot(scene.prompt ?? "", ingredients) : [];
+  const shot = [
+    composeVideoPrompt({
+      scenePrompt: scene.prompt?.trim() || scene.title,
+      shotIntent: normalizeShotIntent(params.shotIntent) ?? normalizeShotIntent(scene.shot_intent),
+      audioMode,
+    }),
+    params.correction,
+    shotLessons(lessons),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return {
     sceneId: params.sceneId,
     ...(voices.length ? { voices } : {}),
-    prompt: [
-      composeVideoPrompt({
-        scenePrompt: scene.prompt?.trim() || scene.title,
-        shotIntent: normalizeShotIntent(params.shotIntent) ?? normalizeShotIntent(scene.shot_intent),
-        audioMode,
-      }),
-      params.correction,
-      shotLessons(lessons),
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
+    ...(anime ? { anime } : {}),
+    prompt: anime
+      ? animeShotPrompt(
+          shot,
+          ingredients
+            .filter((item) => item.kind === "character")
+            .map((item) => ({ name: item.name, look: splitVoice(item.description ?? "").look })),
+        )
+      : shot,
     references: check.references.map(({ label, bucket, storagePath }) => ({
       label,
       bucket,

@@ -28,6 +28,8 @@ export type FilmBrief = {
   clips: Array<{ title: string; prompt: string; seconds: number }>;
   /** Corrections and past lessons for the composer. They come first so they are never cut off. */
   musicNotes?: string[];
+  /** Held drawings are not faults to cut around. */
+  anime?: boolean;
   /** Only for a commercial. */
   ad?: AdFinish;
 };
