@@ -5,6 +5,8 @@ import type { ReviewStatus } from "@/lib/review/rules";
 export type MakeStatus = {
   /** Changes with every release, so a page left open can tell it is old. */
   version: string;
+  /** This is one version of an ad, so the page says "ad". */
+  ad?: boolean;
   run: { status: RunStatus; message: string | null; createdAt: string } | null;
   joining: boolean;
   /** What the final step is doing right now. */
@@ -32,6 +34,10 @@ export type MakeStatus = {
     items: Array<{ name: string; kind: "person" | "place"; busy: boolean; failed: string | null }>;
   };
 };
+
+/** The same words for an episode and an ad. */
+export const adWords = (text: string, ad: boolean | undefined) =>
+  ad ? text.replace(/\ban episode\b/g, "an ad").replace(/\bepisode\b/g, "ad").replace(/\bEpisode\b/g, "Ad") : text;
 
 export type NextStep =
   | "empty"

@@ -58,6 +58,12 @@ export function IdeaBox() {
           <p className="text-sm text-muted">{writingPrice(story.script?.text.length ?? 0, unit)}</p>
         </div>
       </form>
+      <p className="mt-4 text-sm text-muted">
+        Need a commercial instead?{" "}
+        <Link href="/ads/new" className="focus-ring rounded text-foreground underline">
+          Make an ad
+        </Link>
+      </p>
       {unfinished ? (
         <p className="mt-3 text-sm text-muted">
           Unfinished:{" "}

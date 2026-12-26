@@ -1,4 +1,5 @@
 import { HomeDashboard } from "@/components/home/HomeDashboard";
+import { isAd } from "@/lib/ads/settings";
 import { requireUser } from "@/lib/auth/getUser";
 import { getHomeDashboardData } from "@/lib/dashboard/home-data";
 import { getShowPosters } from "@/lib/dashboard/show-posters";
@@ -17,7 +18,7 @@ export default async function HomePage() {
     }),
     listAllSeries()
       .catch(() => [])
-      .then((every) => every.filter((show) => !isHiddenShow(show)))
+      .then((every) => every.filter((show) => !isHiddenShow(show) && !isAd(show)))
       .then(async (all) => ({
         all,
         posters: await getShowPosters(all.slice(0, 6).map((show) => show.id)).catch(

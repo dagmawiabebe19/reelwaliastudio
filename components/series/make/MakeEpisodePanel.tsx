@@ -13,7 +13,7 @@ import { ReviewDialog } from "@/components/series/make/ReviewDialog";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 import { usePrice } from "@/components/credits/PriceProvider";
-import { nextStep, type MakeStatus, type NextStep } from "@/lib/episode-runs/status";
+import { adWords, nextStep, type MakeStatus, type NextStep } from "@/lib/episode-runs/status";
 
 const STEPS = ["Pictures", "Clips", "Final episode", "Review"];
 const STEP_INDEX: Record<NextStep, number> = {
@@ -174,6 +174,7 @@ export function MakeEpisodePanel({
           : "Watch it and type notes where something is wrong, or download it."),
     },
   };
+  const word = (text: string) => adWords(text, status.ad);
   const current = STEP_INDEX[step];
   const problems = error
     ? [error]
@@ -201,7 +202,7 @@ export function MakeEpisodePanel({
             ) : (
               <span>{index + 1}.</span>
             )}
-            {label}
+            {word(label)}
           </li>
         ))}
       </ol>
@@ -211,9 +212,9 @@ export function MakeEpisodePanel({
             {waiting && step !== "make" ? (
               <Loader2 className={`${ICON_SM} animate-spin`} aria-hidden />
             ) : null}
-            {copy[step].title}
+            {word(copy[step].title)}
           </h2>
-          <p className="text-sm text-muted">{copy[step].text}</p>
+          <p className="text-sm text-muted">{word(copy[step].text)}</p>
           {step === "make" && status.remakeCost > 0 ? (
             <p className="text-sm text-muted">
               Up to {show(status.remakeCost)} more, only if a clip fails its check and is made again.
@@ -255,8 +256,8 @@ export function MakeEpisodePanel({
               {busy
                 ? "Starting…"
                 : left
-                  ? `Make episode · ${show(status.cost)}`
-                  : `Finish episode · ${show(status.cost)}`}
+                  ? word(`Make episode · ${show(status.cost)}`)
+                  : word(`Finish episode · ${show(status.cost)}`)}
             </Button>
           ) : null}
           {step === "update" ? (
@@ -265,7 +266,7 @@ export function MakeEpisodePanel({
               disabled={busy}
               onClick={() => void run(() => exportEpisodeFilmAction(episodeId, seriesId, status.cost))}
             >
-              {status.cost > 0 ? `Update episode · ${show(status.cost)}` : "Update episode"}
+              {word(status.cost > 0 ? `Update episode · ${show(status.cost)}` : "Update episode")}
             </Button>
           ) : null}
           {status.film ? (
@@ -281,7 +282,7 @@ export function MakeEpisodePanel({
               {reviewing ? (
                 <a href={status.film.downloadUrl} className="focus-ring studio-btn studio-btn-secondary">
                   <Download className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-                  Download episode
+                  {word("Download episode")}
                 </a>
               ) : null}
             </>
@@ -299,7 +300,7 @@ export function MakeEpisodePanel({
       {problems.length ? (
         <ul role="alert" className="mt-2 max-h-28 space-y-1 overflow-y-auto text-sm text-red-300">
           {problems.map((problem) => (
-            <li key={problem}>{problem}</li>
+            <li key={problem}>{word(problem)}</li>
           ))}
         </ul>
       ) : null}
@@ -318,13 +319,14 @@ export function MakeEpisodePanel({
           episodeId={episodeId}
           film={status.film}
           review={status.review}
+          ad={status.ad}
           portrait={orientation === "portrait"}
           making={step === "making" || step === "joining"}
           draft={draft}
           onDraft={setDraft}
           onChanged={load}
           onAskCopilot={() => {
-            setCopilotDraft("My notes are in. Redo the episode from them.");
+            setCopilotDraft(word("My notes are in. Redo the episode from them."));
             setCollapsed(false);
           }}
           onClose={() => setWatching(false)}

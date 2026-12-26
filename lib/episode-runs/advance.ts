@@ -306,8 +306,8 @@ async function advanceJoining(run: EpisodeRun): Promise<void> {
   if (film?.status === "ready") {
     // Without a finished mix the film has no new music, so those notes stay open.
     const finish = run.export_id ? await getFinish(run.export_id) : null;
-    // The same goes for the edit.
-    if (!finish?.plan.cut) await settleNotes(run.id, "open", { target: "edit" });
+    // The same goes for the edit. A stand-in edit names no clips.
+    if (!finish?.plan.cut?.takes.length) await settleNotes(run.id, "open", { target: "edit" });
     await settleNotes(run.id, finish?.status === "done" ? "redone" : "open");
     await updateRun(run.id, { status: "done", message: keptMessage(run.items) });
   } else if (!film || film.status === "failed") {

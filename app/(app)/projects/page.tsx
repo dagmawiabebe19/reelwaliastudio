@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ShowList } from "@/components/home/HomeDashboard";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { isAd } from "@/lib/ads/settings";
 import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { listProjects } from "@/lib/db/projects";
 import { listAllSeries } from "@/lib/db/series";
@@ -8,7 +9,9 @@ import { isHiddenShow } from "@/lib/episode-plan/series";
 import { HideShowButton } from "@/components/series/HideShowButton";
 
 export default async function ShowsPage() {
-  const [every, allProjects] = await Promise.all([listAllSeries(), listProjects()]);
+  const [all, allProjects] = await Promise.all([listAllSeries(), listProjects()]);
+  // Ads have their own page.
+  const every = all.filter((show) => !isAd(show));
   const shows = every.filter((show) => !isHiddenShow(show));
   const hidden = every.filter(isHiddenShow);
   // A folder goes away with its shows. An empty one stays, so it can be filled.

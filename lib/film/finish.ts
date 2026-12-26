@@ -237,7 +237,12 @@ async function mix(film: FilmFinish, ready: FilmTrack[]): Promise<void> {
     await publish(
       film,
       assetId,
-      missing.length ? `This version has no ${missing.join(" or ")}: it could not be made.` : null,
+      [
+        missing.length ? `This version has no ${missing.join(" or ")}: it could not be made.` : "",
+        film.plan.brief?.ad && !film.plan.cut ? "The end card could not be added, so the ad ends on its last clip." : "",
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
       // Not "done", so the missing sound is tried again on the next update.
       missing.length ? "failed" : "done",
     );

@@ -1,4 +1,5 @@
 import { mentionsName } from "@/lib/production/name-match";
+import type { AdFinish } from "@/lib/ads/settings";
 import type { CutPiece, FilmCut } from "@/lib/film/edit-rules";
 import type { FilmShot } from "@/lib/review/rules";
 
@@ -27,6 +28,8 @@ export type FilmBrief = {
   clips: Array<{ title: string; prompt: string; seconds: number }>;
   /** Corrections and past lessons for the composer. They come first so they are never cut off. */
   musicNotes?: string[];
+  /** Only for a commercial. */
+  ad?: AdFinish;
 };
 export type FilmFinishPlan = {
   grade: Grade;
@@ -99,10 +102,15 @@ export function planFilmFinish(input: FilmBrief): FilmFinishPlan {
     prompt: [
       "Instrumental film score only. No vocals. One continuous piece from the first second to the last.",
       ...(input.musicNotes?.length ? [`Must follow: ${input.musicNotes.join(" ").slice(0, 700)}`] : []),
-      input.music || "Cinematic drama score, intimate and tense, strings, piano and low pulses.",
+      input.music ||
+        (input.ad
+          ? "Modern, warm and confident commercial score with a clear rhythm."
+          : "Cinematic drama score, intimate and tense, strings, piano and low pulses."),
       `Story: ${input.logline || input.title}.`,
       `Moments: ${beats.join("; ")}.`,
-      "Start with an immediate hook, stay sparse under dialogue, build tension steadily, and end on an unresolved cliffhanger.",
+      input.ad
+        ? "This is a commercial. Start with an immediate hook, stay sparse under dialogue, lift when the product appears, and finish on one clean, satisfying final hit over the closing logo."
+        : "Start with an immediate hook, stay sparse under dialogue, build tension steadily, and end on an unresolved cliffhanger.",
     ]
       .join(" ")
       .slice(0, 1800),
@@ -128,7 +136,7 @@ export function planFilmFinish(input: FilmBrief): FilmFinishPlan {
 }
 
 /** The plan after the edit: the score follows the new cuts, and every shot is where the edit put it. */
-export function planAfterEdit(plan: FilmFinishPlan, cut: { pieces: CutPiece[] }, clips: Array<{ start: number }>) {
+export function planAfterEdit(plan: FilmFinishPlan, cut: { pieces: CutPiece[]; card?: number }, clips: Array<{ start: number }>) {
   const { brief, shots } = plan;
   if (!brief || !shots) throw new Error("This film was planned before edits existed.");
   const pieces = cut.pieces.map((piece) => ({ ...piece, seconds: piece.to - piece.from }));
@@ -138,7 +146,8 @@ export function planAfterEdit(plan: FilmFinishPlan, cut: { pieces: CutPiece[] },
   });
   return {
     clipSeconds,
-    cues,
+    // The score carries on under the end card.
+    cues: cues.map((cue) => (cue.role === "music" ? { ...cue, seconds: cue.seconds + (cut.card ?? 0) } : cue)),
     shots: pieces.map((piece): FilmShot => ({
       ...shots[piece.clip],
       seconds: piece.seconds,

@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { SeriesWorkspace } from "@/components/series/SeriesWorkspace";
 import { SeriesLoadError } from "@/components/series/SeriesLoadError";
+import { isAd } from "@/lib/ads/settings";
 import { getActiveUserId } from "@/lib/auth/getUser";
 import { getOrCreateChatSession, listChatMessages } from "@/lib/db/chat";
 import { listCharacterSheetsBySeries } from "@/lib/db/character-sheets";
@@ -62,6 +63,9 @@ async function safeSeriesLoad<T>(
 
 export default async function SeriesPage({ params }: SeriesPageProps) {
   const { id } = await params;
+  // An ad has its own page. Outside the block below, which would catch the redirect.
+  const show = await getSeries(id).catch(() => null);
+  if (show && isAd(show)) redirect(`/ads/${id}`);
 
   try {
     await safeSeriesLoad("auth", id, "", getActiveUserId);

@@ -1,5 +1,12 @@
 /** Video job tests. Everything is mocked: no network, no database, no cost. */
 import { readFileSync } from "node:fs";
+import { cardSeconds, fitPieces } from "@/lib/ads/cut";
+import { drawEndCard } from "@/lib/ads/end-card";
+import { readPicture } from "@/lib/ads/picture";
+import { adCost, adProblems, applyAdReview, canFit, fitSeconds, normalizeAdPlan, readAdAnswer } from "@/lib/ads/plan";
+import { AD_SCHEMA } from "@/lib/ads/prompts";
+import { adFileName, isAd } from "@/lib/ads/settings";
+import { systemFor } from "@/lib/film/exec-note";
 import { readFont } from "@/lib/artwork/font";
 import { ART_USD, artFileName, artUsd, bannerPrompt, fitTitle, posterPrompt, readArtRequest, TITLE_BOX } from "@/lib/artwork/rules";
 import assert from "node:assert/strict";
@@ -50,15 +57,15 @@ import { picturesPrice } from "@/lib/episode-plan/picture-price";
 import { joinPages, writingPrice } from "@/lib/episode-plan/screenplay";
 import { keepFirst, readReview, remakeAllowanceUsd, reviewClip, type ClipCheck } from "@/lib/film/clip-review";
 import { ffmpeg, withTempFolder } from "@/lib/film/ffmpeg";
-import { EDIT_USD, frameStep, readEdit, readFootage, sameTakes, type Footage } from "@/lib/film/edit-rules";
+import { EDIT_USD, editSystem, frameStep, readEdit, readFootage, sameTakes, type Footage } from "@/lib/film/edit-rules";
 import { placeClips } from "@/lib/film/edit";
 import { renderEdit } from "@/lib/film/render-edit";
-import { faultArgs, footageArgs, inspectArgs, loudnessArgs, musicCut, readInspection, readLoudness, readStillTimes, stillsArgs } from "@/lib/film/ffmpeg-args";
+import { faultArgs, finalArgs, footageArgs, inspectArgs, loudnessArgs, musicCut, readInspection, readLoudness, readStillTimes, stillsArgs } from "@/lib/film/ffmpeg-args";
 import { mixFilm } from "@/lib/film/mix";
 import { currentVersions, sceneKey } from "@/lib/production/scene-versions";
 import { planAfterEdit, planFilmFinish, sameTiming, soundUsd } from "@/lib/film/sound-plan";
 import { canRetry, decideItem, keepOldVersion, keptMessage, type RunItem } from "@/lib/episode-runs/decide";
-import { nextStep, type MakeStatus } from "@/lib/episode-runs/status";
+import { adWords, nextStep, type MakeStatus } from "@/lib/episode-runs/status";
 import { buildCharacterHeadshotPrompt } from "@/lib/production/headshot-prompt";
 import { buildQwenImageRequest, createPacer, qwenImageUrl } from "@/lib/ai/image/qwen-request";
 import { pickOutfits } from "@/lib/production/pick-outfit";
@@ -1242,4 +1249,149 @@ test("the Stripe address refuses a message without Stripe's signature", async ()
   assert.equal((await post(good)).status, 200);
   delete process.env.STRIPE_SECRET_KEY;
   assert.equal((await post(good)).status, 503);
+});
+
+const adAnswer = () => {
+  const shot = (number: number, beat: string, seconds: number, prompt: string) => ({ number, title: `S${number}`, beat, seconds, place: "Kitchen", people: ["Sara"], prompt });
+  const version = (title: string) => ({
+    title, angle: `${title} idea`, hook: "Steam fills the frame", close: "Sara says order today", look: "Soft window light",
+    grade: "warm", music: "Bright guitar", sound: "Quiet kitchen", fixes: [],
+    shots: [
+      shot(1, "hook", 8, "Sara stares at an empty cup in the Kitchen."),
+      shot(2, "turn", 8, "Sara pours Fresh Roast in the Kitchen."),
+      shot(3, "cliffhanger", 10, 'Sara says "Order Fresh Roast today."'),
+    ],
+  });
+  return {
+    title: "Fresh Roast", line: "Wake up better", contact: "freshroast.example", check: ["Is it roasted daily?"],
+    cast: [{ name: "Sara", description: "Woman, 34", wardrobe: "Green linen shirt", voice: "Low, calm" }],
+    places: [{ name: "Kitchen", description: "Small bright kitchen" }],
+    versions: [version("Slow morning"), version("The race")],
+  };
+};
+
+test("one brief becomes two ads of exactly the booked length", () => {
+  const plan = readAdAnswer(adAnswer(), 30);
+  assert.deepEqual(plan.versions.map((v) => v.shots.reduce((sum, item) => sum + item.seconds, 0)), [30, 30]);
+  assert.deepEqual(plan.versions.map((v) => v.logline), ["Slow morning idea", "The race idea"]);
+  assert.equal(plan.versions[0].adaptation.cliffhanger, "Sara says order today");
+  assert.deepEqual(adProblems(plan, "Fresh Roast"), []);
+  assert.equal(adProblems(plan, "Gold Tea").length, 2);
+  // Shared people and places are paid for once: a person with their angles, and a place.
+  const cost = adCost(plan, { videoPerSecond: 0.1, perPicture: 1, perAngle: 0 });
+  assert.equal(cost.pictureCount, planCost(plan.versions[0], { people: [], places: [] }, { videoPerSecond: 0.1, perPicture: 1, perAngle: 0 }).pictureCount);
+  assert.ok(cost.film >= 6 && Math.abs(cost.total - cost.pictures - cost.film) < 1e-9);
+  // The page's copy survives being read again.
+  assert.deepEqual(normalizeAdPlan(plan, 30), plan);
+  assert.throws(() => readAdAnswer({ ...adAnswer(), versions: [adAnswer().versions[0]] }, 30), /only one version/);
+  assert.equal(canFit(1, 30), false);
+  assert.throws(() => fitSeconds(plan.versions[0].shots.slice(0, 1), 30));
+
+  const nothing = { title: "", shots: [], fixes: [], hook: "", close: "" };
+  const checked = applyAdReview(plan, { versions: [nothing, { ...nothing, hook: "A slammed door", fixes: ["Stronger start"], shots: [{ number: 1, prompt: "Sara slams the door of the Kitchen." }] }] }, 30);
+  assert.deepEqual(checked.fixes, ["Version B: Stronger start"]);
+  assert.equal(checked.plan.versions[0].adaptation.hook, "Steam fills the frame");
+  assert.equal(checked.plan.versions[1].adaptation.hook, "A slammed door");
+  assert.equal(checked.plan.versions[1].shots.length, 3);
+  assert.match(checked.plan.versions[1].shots[0].prompt, /slams the door/);
+
+  type Node = { type: string; additionalProperties?: boolean; required?: string[]; properties?: Record<string, Node>; items?: Node };
+  const walk = (node: Node): void => {
+    if (node.type === "object") {
+      assert.equal(node.additionalProperties, false);
+      assert.deepEqual(node.required, Object.keys(node.properties!));
+      Object.values(node.properties!).forEach(walk);
+    }
+    if (node.type === "array") walk(node.items!);
+  };
+  walk(AD_SCHEMA as unknown as Node);
+});
+
+const adSettings = {
+  seconds: 30 as const, product: "Fresh Roast", picked: null,
+  card: { brand: "Fresh Roast", line: "Wake up better", contact: "freshroast.example", color: "#7a2e1d", logo: null },
+  versions: [{ episodeId: "e1", angle: "a", music: "m", sound: "s", grade: "warm" }],
+};
+
+test("an ad stays an ad, and shows stay shows", () => {
+  const bible = toBible({ synopsis: "x", ad: adSettings });
+  assert.deepEqual(bible.ad, adSettings);
+  assert.deepEqual(toBible(bible).ad, adSettings);
+  assert.equal(isAd({ bible }), true);
+  for (const show of [{ bible: null }, { bible: {} }, { bible: { synopsis: "x" } }]) assert.equal(isAd(show), false);
+  assert.equal(adFileName("Fresh/Roast: ቡና", 1), "FreshRoast ቡና - Version B.mp4");
+  assert.equal(adWords("Make episode · an episode · Episode ready", true), "Make ad · an ad · Ad ready");
+  assert.equal(adWords("Make episode", false), "Make episode");
+});
+
+test("the editor, composer and checker know it is a commercial", () => {
+  const drama = editSystem();
+  const ad = editSystem(adSettings);
+  assert.match(drama, /cliffhanger/i);
+  assert.doesNotMatch(ad, /cliffhanger|seen the show|65 to 95/i);
+  for (const part of [/commercials editor/, /between 24 and 27\.5 seconds/, /call to action/, /heard of the product/, /without its end card/]) assert.match(ad, part);
+  const exec = systemFor(adSettings);
+  for (const part of [/30 second commercial for Fresh Roast/, /never ask for a question or a cliffhanger/, /product's own label/]) assert.match(exec, part);
+  assert.doesNotMatch(exec, /drama episode/);
+  assert.match(systemFor(undefined), /drama episode/);
+
+  const brief = {
+    title: "T", logline: "Coffee", grade: "warm" as const, music: "", sound: "", places: [],
+    clips: [{ title: "A", prompt: "x", seconds: 15 }, { title: "B", prompt: "y", seconds: 15 }],
+  };
+  const music = (plan: { cues: Array<{ role: string; seconds: number; prompt: string }> }) => plan.cues.find((cue) => cue.role === "music")!;
+  const plan = planFilmFinish({ ...brief, ad: adSettings });
+  assert.match(music(plan).prompt, /This is a commercial/);
+  assert.doesNotMatch(music(plan).prompt, /cliffhanger/);
+  assert.match(music(planFilmFinish(brief)).prompt, /cliffhanger/);
+  const shots = [{ title: "A", start: 0, seconds: 15, takeId: "a" }, { title: "B", start: 15, seconds: 15, takeId: "b" }] as unknown as typeof plan.shots;
+  const pieces = [{ clip: 0, from: 0, to: 12, why: "" }, { clip: 1, from: 15, to: 29, why: "" }];
+  const after = planAfterEdit({ ...plan, shots }, { pieces, card: 4 }, [{ start: 0 }, { start: 15 }]);
+  assert.equal(Math.round(music(after).seconds), 30);
+});
+
+test("an ad is trimmed to its length without cutting a line", () => {
+  const footage = { fps: 24, lines: [{ start: 1, end: 8, text: "a" }, { start: 12, end: 19.5, text: "b" }] };
+  const pieces = [{ clip: 0, from: 0, to: 10, why: "" }, { clip: 1, from: 10, to: 20, why: "" }];
+  const fitted = fitPieces(pieces, footage, 17.5);
+  const total = fitted.reduce((sum, piece) => sum + piece.to - piece.from, 0);
+  assert.ok(total <= 17.5 + 1e-6 && total > 17.4, String(total));
+  assert.ok(fitted[0].from <= 1 && fitted[0].to >= 8 && fitted[1].from <= 12 && fitted[1].to >= 19.5);
+  assert.ok(Math.abs(total + cardSeconds(fitted, 20, 24) - 20) < 0.05);
+  // Speech always wins: when nothing can go, the ad runs over a little.
+  const talk = fitPieces([{ clip: 0, from: 0, to: 20, why: "" }], { fps: 24, lines: [{ start: 0, end: 20, text: "a" }] }, 17.5);
+  assert.equal(talk[0].to, 20);
+  assert.equal(cardSeconds(talk, 20, 24), 2.5);
+});
+
+test("only real pictures are accepted for the product and logo", () => {
+  const url = (type: string, bytes: number[]) => `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`;
+  assert.equal(readPicture(null, "logo"), null);
+  assert.equal(readPicture(url("jpeg", [0xff, 0xd8, 0xff, 1]), "logo")!.mediaType, "image/jpeg");
+  assert.throws(() => readPicture(url("png", [1, 2, 3]), "logo"), /JPG or PNG/);
+  assert.throws(() => readPicture("https://example.com/a.png", "logo"), /JPG or PNG/);
+  assert.throws(() => readPicture(`data:image/jpeg;base64,${"/9j/".repeat(420_000)}`, "logo"), /too big/);
+});
+
+test("a real ad ends on its end card at exactly the booked length, in the brand's colour", async () => {
+  await withTempFolder(async (folder) => {
+    const file = (name: string) => path.join(folder, name);
+    await ffmpeg(["-y", "-f", "lavfi", "-i", "testsrc=s=720x1280:r=24:d=30", "-f", "lavfi", "-i", "sine=f=440:d=30:r=48000",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", file("film.mp4")]);
+    const png = await drawEndCard({ card: adSettings.card, logo: null, width: 720, height: 1280 });
+    const pieces = [{ clip: 0, from: 2, to: 14, why: "" }, { clip: 0, from: 15, to: 29, why: "" }];
+    const { file: edited, buffer } = await renderEdit({ folder, film: file("film.mp4"), pieces, fps: 24, card: { png, seconds: 4 } });
+    const info = probeMp4(buffer);
+    assert.deepEqual([info.width, info.height, info.hasAudio], [720, 1280, true]);
+    assert.ok(Math.abs(info.durationSeconds! - 30) < 0.1, String(info.durationSeconds));
+    await ffmpeg(finalArgs({ film: edited, mix: edited, loudness: -16, grade: "vivid", gradeUntil: 25.99, seconds: 30, output: file("final.mp4") }));
+    assert.ok(Math.abs(probeMp4(await readFile(file("final.mp4"))).durationSeconds! - 30) < 0.1);
+    const colour = async (name: string, at: number) => {
+      await ffmpeg(["-y", "-ss", String(at), "-i", file(name), "-frames:v", "1", "-vf", "crop=40:40:10:10,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", file("dot")]);
+      return [...(await readFile(file("dot")))];
+    };
+    const wanted = [0x7a, 0x2e, 0x1d];
+    const seen = await colour("final.mp4", 28);
+    assert.ok(seen.every((value, i) => Math.abs(value - wanted[i]) < 9), String(seen));
+  });
 });

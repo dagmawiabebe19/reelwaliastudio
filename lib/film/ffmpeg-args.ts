@@ -138,6 +138,8 @@ export function finalArgs(input: {
   mix: string;
   loudness: number | null;
   grade: Grade;
+  /** An ad's end card keeps its exact brand colours: the grade stops here. */
+  gradeUntil?: number;
   seconds: number;
   output: string;
 }): string[] {
@@ -145,7 +147,11 @@ export function finalArgs(input: {
   const maxKbps = Math.round(Math.min(9000, (46 * 8000) / Math.max(1, input.seconds) - 192));
   const gain =
     input.loudness === null ? 0 : Math.max(-14, Math.min(14, TARGET_LUFS - input.loudness));
-  const grade = GRADE_FILTERS[input.grade];
+  const until = input.gradeUntil;
+  const grade = GRADE_FILTERS[input.grade]
+    ?.split(",")
+    .map((filter) => (until ? `${filter}:enable='lt(t,${n(until)})'` : filter))
+    .join(",");
   return [
     "-y",
     "-i",
@@ -319,6 +325,47 @@ export function pieceArgs(input: {
     "0",
     "-pix_fmt",
     "yuv420p",
+    "-video_track_timescale",
+    "90000",
+    input.output,
+  ];
+}
+
+/** A still picture as a piece of the edit, with silence, so the score can carry it. */
+export function cardArgs(input: {
+  picture: string;
+  seconds: number;
+  fps: number;
+  width: number;
+  height: number;
+  hasAudio: boolean;
+  output: string;
+}): string[] {
+  return [
+    "-y",
+    "-loop",
+    "1",
+    "-framerate",
+    String(input.fps),
+    "-i",
+    input.picture,
+    ...(input.hasAudio ? ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-map", "0:v:0", "-map", "1:a:0", "-c:a", "pcm_s16le"] : []),
+    "-vf",
+    `scale=${input.width}:${input.height},setsar=1,fade=t=in:d=0.25,format=yuv420p`,
+    "-r",
+    String(input.fps),
+    "-frames:v",
+    String(Math.round(input.seconds * input.fps)),
+    "-t",
+    input.seconds.toFixed(4),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "16",
+    "-bf",
+    "0",
     "-video_track_timescale",
     "90000",
     input.output,

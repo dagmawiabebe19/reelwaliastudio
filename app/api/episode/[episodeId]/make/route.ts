@@ -1,4 +1,5 @@
 import { after, NextResponse } from "next/server";
+import { adFileName } from "@/lib/ads/settings";
 import { getActiveUserId } from "@/lib/auth/getUser";
 import { getPriceUnit } from "@/lib/credits/limits";
 import { priceIn } from "@/lib/credits/price";
@@ -6,6 +7,8 @@ import { getAsset } from "@/lib/db/assets";
 import { verifyEpisodeOwnership } from "@/lib/db/audio-lines";
 import { getLatestEpisodeExport } from "@/lib/db/episode-exports";
 import { getEpisode } from "@/lib/db/episodes";
+import { getSeries } from "@/lib/db/series";
+import { toBible } from "@/lib/episode-plan/series";
 import { picturesPrice } from "@/lib/episode-plan/picture-price";
 import { listMissingPictures } from "@/lib/episode-plan/pictures";
 import { getLatestRun } from "@/lib/episode-runs/store";
@@ -37,14 +40,18 @@ export async function GET(
     const episode = await getEpisode(episodeId);
     if (!episode) return NextResponse.json({ error: "Episode not found." }, { status: 404 });
 
-    const [run, film, plan, pictures, chosen, unit] = await Promise.all([
+    const [run, film, plan, pictures, chosen, unit, series] = await Promise.all([
       getLatestRun(episodeId),
       getLatestEpisodeExport(episodeId),
       planEpisodeRun(episode.series_id, episodeId),
       listMissingPictures(episode.series_id, episodeId),
       listChosenClips(episodeId),
       getPriceUnit(userId),
+      getSeries(episode.series_id),
     ]);
+
+    const { ad } = toBible(series?.bible);
+    const version = ad?.versions.findIndex((item) => item.episodeId === episodeId) ?? -1;
 
     // Before the migration there is nothing to show, and the page still works.
     const finish = film ? await getFinish(film.id) : null;
@@ -71,7 +78,7 @@ export async function GET(
     if (film?.status === "ready" && film.asset_id) {
       const asset = await getAsset(film.asset_id);
       if (asset) {
-        const name = episodeFileName(episode);
+        const name = series && version >= 0 ? adFileName(series.title, version) : episodeFileName(episode);
         const bucket = createAdminClient().storage.from(asset.bucket);
         const [watch, download] = await Promise.all([
           bucket.createSignedUrl(asset.storage_path, 3600),
@@ -98,6 +105,7 @@ export async function GET(
     const picturesCost = picturesPrice(pictures);
     const status: MakeStatus = {
       version: process.env.STUDIO_VERSION ?? "",
+      ad: Boolean(ad),
       review,
       run: run
         ? {

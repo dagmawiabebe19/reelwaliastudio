@@ -45,6 +45,10 @@ function extractLocationNames(prompt: string, ingredients: { name: string; kind:
   return names;
 }
 
+/** Only an ad's product is marked this way. Props in a show are left as they were. */
+const isProduct = (item: { kind: string; metadata?: unknown }) =>
+  item.kind === "prop" && (item.metadata as { product?: unknown } | null)?.product === true;
+
 function extractSheetMentionLabels(prompt: string): string[] {
   const labels: string[] = [];
   const pattern = /@sheet:([^\s@]+)/gi;
@@ -153,6 +157,23 @@ export async function resolveSceneReferences(input: {
     }
   }
 
+  // The product in an ad: its photo goes with every shot that names it.
+  for (const product of ingredients.filter(isProduct)) {
+    if (!mentionsName(prompt, product.name)) continue;
+    if (!product.assets || !isIngredientReadyForBinding(product)) continue;
+    const url = await getSignedUrl(product.assets.bucket, product.assets.storage_path);
+    resolved.push({
+      type: "ingredient",
+      id: product.id,
+      label: product.name,
+      ref_tag: product.ref_tag,
+      assetUrls: url ? [url] : [],
+    });
+    if (input.autoBind) {
+      await bindIngredientToScene(input.sceneId, product.id, "reference");
+    }
+  }
+
   for (const voice of ingredients.filter((i) => i.kind === "voice")) {
     if (!prompt.toLowerCase().includes(voice.name.toLowerCase())) continue;
     const voiceStatus = voice.generation_status ?? "ready";
@@ -257,6 +278,7 @@ export async function collectBoundVideoReferenceAssets(
   const sheetCharacterIds = new Set<string>();
   // Last in the list, so a model with a small limit drops these first.
   const faces: VideoReferenceImage[] = [];
+  const products: VideoReferenceImage[] = [];
 
   const outfits = pickOutfits(
     scene.prompt ?? scene.title,
@@ -305,6 +327,16 @@ export async function collectBoundVideoReferenceAssets(
       continue;
     }
 
+    if (isProduct(ingredient)) {
+      products.push({
+        label: `the product ${ingredient.name}: keep its exact shape, colours and label`,
+        bucket: ingredient.assets.bucket,
+        storagePath: ingredient.assets.storage_path,
+        signedUrl: await getSignedUrl(ingredient.assets.bucket, ingredient.assets.storage_path),
+      });
+      continue;
+    }
+
     if (
       ingredient.kind === "character" &&
       role === "identity_lock" &&
@@ -320,7 +352,7 @@ export async function collectBoundVideoReferenceAssets(
     }
   }
 
-  return [...refs, ...faces].slice(0, maxImages);
+  return [...refs, ...products, ...faces].slice(0, maxImages);
 }
 
 export async function getSheetRefUrls(sheetId: string): Promise<string[]> {

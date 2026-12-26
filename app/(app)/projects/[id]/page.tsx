@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ShowList } from "@/components/home/HomeDashboard";
 import { CollapsibleCreateSeriesForm } from "@/components/series/CollapsibleCreateSeriesForm";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { isAd } from "@/lib/ads/settings";
 import { getShowPosters } from "@/lib/dashboard/show-posters";
 import { getProject } from "@/lib/db/projects";
 import { listSeriesByProject } from "@/lib/db/series";
@@ -16,7 +17,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
   const { id } = await params;
   const [project, every] = await Promise.all([getProject(id), listSeriesByProject(id)]);
   if (!project) notFound();
-  const series = every.filter((show) => !isHiddenShow(show));
+  const series = every.filter((show) => !isHiddenShow(show) && !isAd(show));
   const posters = await getShowPosters(series.map((item) => item.id)).catch(
     () => new Map<string, string>(),
   );

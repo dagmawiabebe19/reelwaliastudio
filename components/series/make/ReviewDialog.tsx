@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 import { usePrice } from "@/components/credits/PriceProvider";
+import { adWords } from "@/lib/episode-runs/status";
 import { timecode, type NoteTarget, type NoteTopic, type NoteView, type ReviewStatus } from "@/lib/review/rules";
 
 const TARGETS: Array<{ value: NoteTarget; label: string }> = [
@@ -43,6 +44,7 @@ export function ReviewDialog({
   review,
   portrait,
   making,
+  ad,
   draft,
   onDraft,
   onChanged,
@@ -55,6 +57,8 @@ export function ReviewDialog({
   portrait: boolean;
   /** A new version is being made, so a redo has to wait. */
   making: boolean;
+  /** One version of an ad, not an episode. */
+  ad?: boolean;
   /** Kept by the page, so closing this never loses what you typed. */
   draft: string;
   onDraft: (text: string) => void;
@@ -121,7 +125,7 @@ export function ReviewDialog({
     <dialog
       ref={dialog}
       onClose={onClose}
-      aria-label="Review episode"
+      aria-label={adWords("Review episode", ad)}
       className="m-auto max-h-[96dvh] w-[min(96vw,72rem)] overflow-y-auto rounded-xl border border-border bg-surface p-3 text-foreground backdrop:bg-black/80"
     >
       <div className={`flex flex-col gap-4 ${portrait ? "md:flex-row" : "lg:flex-row"}`}>
@@ -225,7 +229,7 @@ export function ReviewDialog({
           <div className="mt-auto space-y-2 border-t border-border pt-3">
             {redo && !making ? (
               <p className="text-sm text-muted">
-                {redoText(redo)}
+                {adWords(redoText(redo), ad)}
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -256,7 +260,7 @@ export function ReviewDialog({
               ) : null}
               <a href={film.downloadUrl} className="focus-ring studio-btn studio-btn-secondary">
                 <Download className={ICON_SM} strokeWidth={ICON_STROKE} aria-hidden />
-                Download episode
+                {adWords("Download episode", ad)}
               </a>
             </div>
           </div>

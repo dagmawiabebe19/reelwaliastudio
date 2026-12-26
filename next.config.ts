@@ -28,11 +28,17 @@ const nextConfig: NextConfig = {
   experimental: {
     // Going back to a page you just saw is instant. Saving anything still refreshes it.
     staleTimes: { dynamic: 30 },
+    // An ad is sent with its product photo and logo. Both are made smaller first.
+    serverActions: { bodySizeLimit: "4mb" },
   },
   // The video editor is a large program, so only the route that uses it carries it.
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
-    "/api/cron/film": ["./node_modules/ffmpeg-static/ffmpeg"],
+    "/api/cron/film": [
+      "./node_modules/ffmpeg-static/ffmpeg",
+      "./assets/fonts/montserrat.ttf",
+      "./assets/fonts/ethiopic.ttf",
+    ],
     "/api/series/[[]id]/artwork": ["./assets/fonts/*.ttf"],
   },
   async headers() {

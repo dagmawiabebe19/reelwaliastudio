@@ -9,6 +9,7 @@ import { EDIT_USD, sameTakes } from "@/lib/film/edit-rules";
 import {
   planFilmFinish,
   soundUsd,
+  toGrade,
   type FilmFinishPlan,
 } from "@/lib/film/sound-plan";
 import { lastFinish, queueFinish } from "@/lib/film/store";
@@ -102,6 +103,11 @@ async function planFinish(input: {
   takes: TakeWithAsset[];
 }): Promise<FilmFinishPlan> {
   const db = createAdminClient();
+  const bible = toBible(input.bible);
+  const { ad } = bible;
+  const version = ad?.versions.find((item) => item.episodeId === input.episodeId);
+  // Lessons come from dramas. A commercial follows its own brief.
+  const lessonsFor = (scope: "music" | "story") => (ad ? [] : lessonRules(input.userId, input.seriesId, [scope]));
   const [scenes, places, notes, lessons, editLessons, before] = await Promise.all([
     db
       .from("scenes")
@@ -113,19 +119,19 @@ async function planFinish(input: {
       .eq("series_id", input.seriesId)
       .eq("kind", "location"),
     filmNotesInUse(input.episodeId),
-    lessonRules(input.userId, input.seriesId, ["music"]),
-    lessonRules(input.userId, input.seriesId, ["story"]),
+    lessonsFor("music"),
+    lessonsFor("story"),
     lastFinish(input.episodeId),
   ]);
   if (scenes.error || places.error) throw new Error((scenes.error ?? places.error)!.message);
-  const bible = toBible(input.bible);
   const used = input.takes.filter((take) => take.media_type === "video" && take.assets);
   const plan = planFilmFinish({
     title: input.episode.title,
     logline: input.episode.logline,
-    grade: bible.grade,
-    music: bible.music,
-    sound: bible.sound,
+    grade: version?.grade ? toGrade(version.grade) : bible.grade,
+    music: version?.music || bible.music,
+    sound: version?.sound || bible.sound,
+    ...(ad ? { ad: { seconds: ad.seconds, product: ad.product, card: ad.card } } : {}),
     places: (places.data ?? []) as Array<{ name: string; description: string | null }>,
     musicNotes: [
       ...notes.filter((note) => note.target === "music").map((note) => note.body),

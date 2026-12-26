@@ -12,7 +12,7 @@ export async function mixFilm(input: {
   folder: string;
   film: string;
   tracks: MixTrack[];
-  plan: Pick<FilmFinishPlan, "grade" | "musicDb">;
+  plan: Pick<FilmFinishPlan, "grade" | "musicDb" | "cut">;
 }): Promise<{ file: string; buffer: Buffer; musicCutDb: number }> {
   const raw = probeMp4(await readFile(input.film));
   if (!raw.durationSeconds || !raw.width || !raw.height) throw new Error("The joined film can't be read.");
@@ -42,6 +42,9 @@ export async function mixFilm(input: {
       mix,
       loudness,
       grade: input.plan.grade,
+      gradeUntil: input.plan.cut?.card
+        ? input.plan.cut.pieces.reduce((sum, piece) => sum + piece.to - piece.from, 0) - 0.01
+        : undefined,
       seconds: raw.durationSeconds,
       output: file,
     }),

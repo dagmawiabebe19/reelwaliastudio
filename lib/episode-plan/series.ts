@@ -1,3 +1,4 @@
+import { toAd, type AdSettings } from "@/lib/ads/settings";
 import { GRADES, toGrade, type Grade } from "@/lib/film/sound-plan";
 
 /** A show's look, music and sound, decided once and reused by every episode. Pure code. */
@@ -13,6 +14,8 @@ export type SeriesBible = {
   outline: OutlineEpisode[];
   /** Put away: left out of the home page and show lists. Nothing is deleted. */
   hidden?: boolean;
+  /** Only on an ad: its length, end card and two versions. */
+  ad?: AdSettings;
 };
 
 export const EMPTY_BIBLE: SeriesBible = { synopsis: "", look: "", grade: "natural", music: "", sound: "", outline: [] };
@@ -32,6 +35,7 @@ export const isHiddenShow = (show: { bible?: unknown }) => toBible(show.bible).h
 /** Clean untrusted input: the database, the AI's answer, or the page's edited copy. */
 export function toBible(raw: unknown): SeriesBible {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const ad = toAd(input.ad);
   return {
     synopsis: text(input.synopsis, MAX_SYNOPSIS),
     look: text(input.look, 600),
@@ -43,5 +47,6 @@ export function toBible(raw: unknown): SeriesBible {
       .map((item) => ({ title: text(item?.title, 120), logline: text(item?.logline, 400) }))
       .filter((item) => item.title || item.logline),
     ...(input.hidden === true ? { hidden: true } : {}),
+    ...(ad ? { ad } : {}),
   };
 }

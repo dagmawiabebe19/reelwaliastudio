@@ -44,7 +44,7 @@ export async function getReviewStatus(input: {
     edit: cut
       ? {
           summary: cut.summary,
-          seconds: cut.pieces.reduce((sum, piece) => sum + piece.to - piece.from, 0),
+          seconds: cut.pieces.reduce((sum, piece) => sum + piece.to - piece.from, cut.card ?? 0),
           sourceSeconds: cut.sourceSeconds,
         }
       : null,

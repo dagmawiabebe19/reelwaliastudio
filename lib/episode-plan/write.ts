@@ -144,13 +144,17 @@ async function loadShow(userId: string, seriesId: string | null, film: boolean) 
 }
 
 /** Paid (a few cents). Charged once, and only if it answers. */
-async function askWriter(input: {
+export async function askWriter(input: {
   userId: string;
   job: string;
   system: string;
   context: string;
   /** The full screenplay, or "". Read twice, so the second read comes from the cache. */
   script: string;
+  /** The shape of the answer, when it is not an episode plan. */
+  schema?: Record<string, unknown>;
+  /** A picture the writer should see, like the product in an ad. */
+  picture?: { mediaType: "image/jpeg" | "image/png"; data: string } | null;
 }): Promise<{ answer: string; usd: number }> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) throw new Error("Writing needs ANTHROPIC_API_KEY.");
@@ -159,7 +163,7 @@ async function askWriter(input: {
   // Reserve for the longest possible answer; only what is used is charged.
   const reserve = usdToCredits(
     copilotTurnUsdFromUsage(STORY_MODEL, {
-      input_tokens: Math.ceil((input.system.length + input.context.length) / 3),
+      input_tokens: Math.ceil((input.system.length + input.context.length) / 3) + (input.picture ? 2_000 : 0),
       cache_creation_input_tokens: Math.ceil(input.script.length / 3),
       output_tokens: MAX_OUTPUT_TOKENS,
     }),
@@ -179,7 +183,7 @@ async function askWriter(input: {
       }).messages.create({
         model: STORY_MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
-        output_config: { effort: "medium", format: { type: "json_schema", schema: PLAN_SCHEMA } },
+        output_config: { effort: "medium", format: { type: "json_schema", schema: input.schema ?? PLAN_SCHEMA } },
         system: [
           ...(input.script
             ? [
@@ -192,7 +196,26 @@ async function askWriter(input: {
             : []),
           { type: "text" as const, text: input.system },
         ],
-        messages: [{ role: "user", content: input.context }],
+        messages: [
+          {
+            role: "user",
+            content: [
+              ...(input.picture
+                ? [
+                    {
+                      type: "image" as const,
+                      source: {
+                        type: "base64" as const,
+                        media_type: input.picture.mediaType,
+                        data: input.picture.data,
+                      },
+                    },
+                  ]
+                : []),
+              { type: "text" as const, text: input.context },
+            ],
+          },
+        ],
       });
       usd = copilotTurnUsdFromUsage(STORY_MODEL, response.usage);
       if (response.stop_reason !== "end_turn") {

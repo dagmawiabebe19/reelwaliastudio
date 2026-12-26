@@ -3,6 +3,9 @@ import "server-only";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { cardSeconds, cutTarget, fitPieces, wholeClips } from "@/lib/ads/cut";
+import { drawEndCard } from "@/lib/ads/end-card";
+import type { EndCard } from "@/lib/ads/settings";
 import { STORY_MODEL } from "@/lib/ai/anthropic-models";
 import { assertWithinLimits } from "@/lib/credits/limits";
 import { withCredits } from "@/lib/credits/meter";
@@ -10,11 +13,12 @@ import { copilotTurnUsdFromUsage, usdToCredits, WIZPER_USD_PER_MINUTE } from "@/
 import { spokenWords } from "@/lib/episode-plan/plan";
 import {
   EDIT_SCHEMA,
-  EDIT_SYSTEM,
   EDIT_USD,
+  editSystem,
   frameStep,
   readEdit,
   readFootage,
+  type CutPiece,
   type FilmCut,
   type Footage,
 } from "@/lib/film/edit-rules";
@@ -75,7 +79,7 @@ async function askEditor(
         // Thinking and the cut list share this.
         max_tokens: 8000,
         output_config: { effort: "medium", format: { type: "json_schema", schema: EDIT_SCHEMA } },
-        system: EDIT_SYSTEM,
+        system: editSystem(film.plan.brief?.ad),
         messages: [{ role: "user", content }],
       });
       usd = copilotTurnUsdFromUsage(STORY_MODEL, response.usage) + speechUsd;
@@ -92,6 +96,24 @@ async function askEditor(
     { db: createAdminClient() },
   );
   return { answer, usd };
+}
+
+/** The end card at the size of the film. A logo that can't be read is replaced by the brand's name. */
+async function makeCard(film: FilmFinish, card: EndCard, size: { width: number; height: number }): Promise<Buffer> {
+  const { logo, ...words } = card;
+  let picture: { mediaType: string; data: Buffer } | null = null;
+  // Read with full access, so only from this person's own folder.
+  if (logo?.bucket === "assets" && logo.storagePath.startsWith(`${film.user_id}/`) && !logo.storagePath.includes("..")) {
+    const { data } = await createAdminClient().storage.from(logo.bucket).download(logo.storagePath);
+    if (data) picture = { mediaType: logo.storagePath.endsWith(".png") ? "image/png" : "image/jpeg", data: Buffer.from(await data.arrayBuffer()) };
+  }
+  try {
+    return await drawEndCard({ card: words, logo: picture, ...size });
+  } catch (error) {
+    if (!picture) throw error;
+    console.error("[film] the logo can't be drawn", { exportId: film.export_id, error: String(error) });
+    return drawEndCard({ card: words, logo: null, ...size });
+  }
 }
 
 export type EditedFilm = { cut: FilmCut; clips: Footage["clips"]; buffer: Buffer };
@@ -116,9 +138,8 @@ export async function editFilm(film: FilmFinish, paid: (usd: number) => Promise<
       ffmpeg(stillsArgs(source, frameStep(seconds), path.join(folder, "still-%03d.jpg"))),
     ]);
     // Without knowing when people talk, an edit could cut a line in half.
-    if (!heard && info.hasAudio && brief.clips.some((clip) => spokenWords(clip.prompt) > 0)) {
-      throw new Error("The speech could not be read.");
-    }
+    const unheard = !heard && info.hasAudio && brief.clips.some((clip) => spokenWords(clip.prompt) > 0);
+    if (unheard && !brief.ad) throw new Error("The speech could not be read.");
     const found = readFootage(measured, seconds);
     const footage: Footage = {
       ...found,
@@ -127,12 +148,41 @@ export async function editFilm(film: FilmFinish, paid: (usd: number) => Promise<
       clips: placeClips(plan, found.cuts, seconds),
     };
 
+    const finish = async (pieces: CutPiece[], summary: string, whole = false) => {
+      const { ad } = brief;
+      // Without knowing when people talk, nothing is trimmed.
+      const fitted = ad && !unheard ? fitPieces(pieces, footage, cutTarget(ad.seconds).max) : pieces;
+      const card = ad ? cardSeconds(fitted, ad.seconds, footage.fps) : undefined;
+      const { buffer } = await renderEdit({
+        folder,
+        film: source,
+        pieces: fitted,
+        fps: footage.fps,
+        ...(ad && card
+          ? { card: { png: await makeCard(film, ad.card, { width: info.width!, height: info.height! }), seconds: card } }
+          : {}),
+      });
+      return {
+        buffer,
+        clips: footage.clips,
+        cut: {
+          // A stand-in edit is not used again: the next update asks the editor once more.
+          takes: whole ? [] : plan.shots!.map((shot) => shot.takeId),
+          pieces: fitted,
+          summary,
+          sourceSeconds: seconds,
+          ...(card ? { card } : {}),
+        },
+      };
+    };
+    if (unheard) return finish(wholeClips(footage), "", true);
+
     const times = readStillTimes(stills);
     const files = (await readdir(folder)).filter((name) => name.startsWith("still-")).sort();
     const content: Anthropic.ContentBlockParam[] = [
       words(
         [
-          `Episode: ${brief.title}`,
+          `${brief.ad ? "Ad" : "Episode"}: ${brief.title}`,
           brief.logline ? `Story: ${brief.logline}` : "",
           list("The director's notes, follow every one:", (plan.editNotes ?? []).map((note) => `- ${note}`)),
           "The footage:",
@@ -164,22 +214,28 @@ export async function editFilm(film: FilmFinish, paid: (usd: number) => Promise<
           list("Cuts already in the footage:", footage.cuts.length ? [footage.cuts.map((cut) => cut.toFixed(1)).join(", ")] : []),
           list("Quiet gaps:", footage.quiet.length ? [footage.quiet.slice(0, 120).map(range).join(", ")] : []),
           list("Faults:", footage.faults.map((fault) => `${range(fault)} ${fault.kind} picture`)),
-          `The footage is ${seconds.toFixed(1)} seconds long. Cut the episode.`,
+          `The footage is ${seconds.toFixed(1)} seconds long. Cut the ${brief.ad ? "ad" : "episode"}.`,
         ]
           .filter(Boolean)
           .join("\n\n"),
       ),
     );
 
-    const { answer, usd } = await askEditor(film, content, (WIZPER_USD_PER_MINUTE * seconds) / 60);
-    await paid(usd);
-    if (!answer) throw new Error("The editor stopped before it finished.");
-    const { pieces, summary } = readEdit(answer, footage);
-    const { buffer } = await renderEdit({ folder, film: source, pieces, fps: footage.fps });
-    return {
-      buffer,
-      clips: footage.clips,
-      cut: { takes: plan.shots!.map((shot) => shot.takeId), pieces, summary, sourceSeconds: seconds },
+    const choose = async () => {
+      const { answer, usd } = await askEditor(film, content, (WIZPER_USD_PER_MINUTE * seconds) / 60);
+      await paid(usd);
+      if (!answer) throw new Error("The editor stopped before it finished.");
+      return readEdit(answer, footage);
     };
+    if (!brief.ad) {
+      const { pieces, summary } = await choose();
+      return finish(pieces, summary);
+    }
+    // An ad always gets its length and end card, even when the edit doesn't work out.
+    const chosen = await choose().catch((error) => {
+      console.error("[film] the ad's edit didn't work, using whole clips", { exportId: film.export_id, error: String(error) });
+      return null;
+    });
+    return chosen ? finish(chosen.pieces, chosen.summary) : finish(wholeClips(footage), "", true);
   });
 }
