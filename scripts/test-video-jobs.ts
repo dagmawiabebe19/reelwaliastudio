@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import JSZip from "jszip";
 import { test } from "node:test";
 import {
   VIDEO_MODELS,
@@ -67,7 +68,9 @@ import {
   shotCorrection, sortNotes, timecode, type ReviewNote,
 } from "@/lib/review/rules";
 import { pickLessons, readLessons, teaches, type Lesson } from "@/lib/review/learn-rules";
+import { pickFinished, showZipName } from "@/lib/export/finished";
 import { episodeFileName, episodeName } from "@/lib/export/names";
+import { crc32, zipBlob } from "@/lib/export/zip";
 import { mentionsName } from "@/lib/production/name-match";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
@@ -1080,6 +1083,48 @@ test("episodes are numbered in names and downloads", () => {
   assert.equal(episodeName({ sort_order: 0, title: "The Door" }), "EP_01 - The Door");
   assert.equal(episodeName({ sort_order: 1, title: "EP_02 - The Door" }), "EP_02 - The Door");
   assert.equal(episodeFileName({ sort_order: 9, title: "Who? Me/You" }), "EP_10 - Who MeYou.mp4");
+});
+
+test("download all takes the newest finished video of each episode, in order", () => {
+  const row = (episode_id: string, asset_id: string | null, status: string, day: number) => ({
+    episode_id, asset_id, status, created_at: `2026-12-0${day}T00:00:00Z`,
+  });
+  const picked = pickFinished(
+    [
+      { id: "c", sort_order: 1, title: "Same" },
+      { id: "a", sort_order: 0, title: "The Door" },
+      { id: "b", sort_order: 1, title: "Same" },
+      { id: "d", sort_order: 3, title: "Not made" },
+    ],
+    [
+      row("a", "old", "ready", 1),
+      row("a", "new", "ready", 2),
+      row("a", null, "pending", 3),
+      row("b", "b1", "ready", 1),
+      row("c", "c1", "ready", 1),
+      row("d", null, "failed", 1),
+    ],
+  );
+  assert.deepEqual(picked, [
+    { name: "EP_01 - The Door.mp4", assetId: "new" },
+    { name: "EP_02 - Same.mp4", assetId: "c1" },
+    { name: "EP_02 - Same (2).mp4", assetId: "b1" },
+  ]);
+  assert.equal(showZipName("Who? Me/You"), "Who MeYou - Episodes.zip");
+  assert.equal(showZipName("???"), "Show - Episodes.zip");
+});
+
+test("the ZIP opens and keeps every file and name", async () => {
+  const names = ["EP_01 - The Door.mp4", "EP_02 - በር.mp4"];
+  const bytes = names.map((name) => new TextEncoder().encode(name.repeat(50)));
+  assert.equal(crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  assert.equal(crc32(bytes[0].slice(9), crc32(bytes[0].slice(0, 9))), crc32(bytes[0]));
+  const zip = zipBlob(names.map((name, i) => ({ name, data: new Blob([bytes[i]]), crc: crc32(bytes[i]) })));
+  const opened = await JSZip.loadAsync(await zip.arrayBuffer(), { checkCRC32: true });
+  assert.deepEqual(Object.keys(opened.files), names);
+  for (const [i, name] of names.entries()) {
+    assert.deepEqual(await opened.file(name)!.async("uint8array"), bytes[i]);
+  }
 });
 
 test("poster titles always fit, and tiny words are not left alone", () => {

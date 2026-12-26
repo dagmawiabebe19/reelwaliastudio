@@ -8,6 +8,7 @@ import { OrientationToggle } from "@/components/series/OrientationToggle";
 import { SeriesBriefEditor } from "@/components/series/SeriesBriefEditor";
 import { SeriesMemoryEditor } from "@/components/series/SeriesMemoryEditor";
 import { ArtworkPanel } from "@/components/series/ArtworkPanel";
+import { DownloadAllButton } from "@/components/series/DownloadAllButton";
 import { HideShowButton } from "@/components/series/HideShowButton";
 import { ShowTitle } from "@/components/series/ShowTitle";
 import { SeriesSynopsis } from "@/components/series/SeriesSynopsis";
@@ -178,6 +179,7 @@ export function SeriesWorkspace({
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <ShowTitle key={series.title} seriesId={series.id} initial={series.title} />
         <div className="flex flex-wrap items-center gap-2">
+          <DownloadAllButton seriesId={series.id} />
           <HideShowButton seriesId={series.id} hidden={hidden} />
           <Link
             href={`/new?series=${series.id}`}
