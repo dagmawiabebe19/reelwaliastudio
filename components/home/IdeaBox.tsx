@@ -19,17 +19,18 @@ export function IdeaBox() {
     script: EMPTY_DRAFT.script,
     anime: EMPTY_DRAFT.anime,
   });
-  const [unfinished, setUnfinished] = useState<string | null>(null);
+  const [unfinished, setUnfinished] = useState<{ name: string; href: string } | null>(null);
 
   useEffect(() => {
     const saved = readDraft(null);
-    if (saved?.plan) setUnfinished(saved.showTitle || saved.plan.title);
+    if (saved?.plan) setUnfinished({ name: saved.showTitle || saved.plan.title, href: "/new" });
+    else if (saved?.story) setUnfinished({ name: saved.showTitle || "your season story", href: "/writer" });
     else if (saved) setStory({ showTitle: saved.showTitle, source: saved.source, script: saved.script, anime: saved.anime });
     router.prefetch("/new");
   }, [router]);
 
   function start() {
-    if (unfinished && !window.confirm(`Start over? The unfinished script for ${unfinished} will be lost.`)) {
+    if (unfinished && !window.confirm(`Start over? The unfinished work on ${unfinished.name} will be lost.`)) {
       return;
     }
     saveDraft(null, { ...EMPTY_DRAFT, ...story });
@@ -68,8 +69,8 @@ export function IdeaBox() {
       {unfinished ? (
         <p className="mt-3 text-sm text-muted">
           Unfinished:{" "}
-          <Link href="/new" className="focus-ring rounded text-foreground underline">
-            {unfinished}
+          <Link href={unfinished.href} className="focus-ring rounded text-foreground underline">
+            {unfinished.name}
           </Link>
         </p>
       ) : null}

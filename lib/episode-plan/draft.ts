@@ -1,5 +1,6 @@
 import type { EpisodePlan } from "@/lib/episode-plan/plan";
 import type { Script } from "@/lib/episode-plan/screenplay";
+import type { ReaderNote, SeasonStory } from "@/lib/writer/story";
 
 /** Work in progress, kept in this browser tab. Plans cost money, so they survive a refresh. */
 export type Draft = {
@@ -9,12 +10,16 @@ export type Draft = {
   source: string;
   /** The uploaded screenplay. When set, `source` is only notes about it. */
   script: Script | null;
+  /** The season story the script is written from. Null until ReelWalia Writer has written one. */
+  story: SeasonStory | null;
+  /** What the three readers fixed. Null when they have not read it. */
+  readerNotes: ReaderNote[] | null;
   plan: EpisodePlan | null;
   /** What the story editor changed. Null when the check hasn't run. */
   fixes: string[] | null;
 };
 
-export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, anime: false, source: "", script: null, plan: null, fixes: null };
+export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, anime: false, source: "", script: null, story: null, readerNotes: null, plan: null, fixes: null };
 /** Set by Home so the next page starts writing. Removed before it starts, so it runs once. */
 const START_KEY = "reelwalia-start-writing";
 export const draftKey = (showId: string | null) =>
@@ -24,7 +29,7 @@ export function readDraft(showId: string | null): Draft | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(draftKey(showId)) ?? "null") as Draft | null;
     if (!saved || (saved.plan && (!saved.plan.bible || !saved.plan.adaptation))) return null;
-    return saved.source || saved.showTitle || saved.script || saved.plan ? { ...EMPTY_DRAFT, ...saved } : null;
+    return saved.source || saved.showTitle || saved.script || saved.story || saved.plan ? { ...EMPTY_DRAFT, ...saved } : null;
   } catch {
     return null;
   }

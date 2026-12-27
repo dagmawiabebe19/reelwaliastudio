@@ -15,15 +15,16 @@ import { finishPrompt, joinVoice, newOnes, normalizePlan, splitVoice } from "@/l
 import { toBible } from "@/lib/episode-plan/series";
 import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
 import { storeScript } from "@/lib/episode-plan/saved-script";
-import { reviewEpisodePlan, writeEpisodePlan } from "@/lib/episode-plan/write";
+import { checkSeasonStory, reviewEpisodePlan, writeEpisodePlan, writeSeasonStory } from "@/lib/episode-plan/write";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { runScreenplayParse } from "@/lib/screenplay/parse-job";
 import { resolveActLabelForEpisode } from "@/lib/storyboard/episode-buckets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseUuid } from "@/lib/validation/uuid";
+import { storyOutline, toStory } from "@/lib/writer/story";
 
-export async function writePlanAction(input: {
+type WriteInput = {
   seriesId: string | null;
   film: boolean;
   anime: boolean;
@@ -31,34 +32,63 @@ export async function writePlanAction(input: {
   title: string;
   /** The uploaded screenplay's words. A show that exists uses its saved one. */
   script: string;
-}) {
+};
+
+/** Checks who is asking and what they sent, before anything is paid for. */
+async function readRequest(input: WriteInput, job: string) {
+  const userId = await getActiveUserId();
+  const source = String(input.source ?? "").trim();
+  const script = String(input.script ?? "").trim();
+  if (!input.seriesId && !script && source.length < 20) {
+    throw new Error("Write at least a sentence or two about your story.");
+  }
+  if (source.length > MAX_SOURCE_CHARS) {
+    throw new Error("This is too long for one episode. Paste one episode at a time, or upload the PDF.");
+  }
+  if (script.length > MAX_SCREENPLAY_CHARS) {
+    throw new Error("This script is too long. Split it into parts of about 150 pages.");
+  }
+  if (input.seriesId) {
+    parseUuid(input.seriesId, "seriesId");
+    await verifySeriesOwnership(input.seriesId);
+  }
+  if (!checkRateLimit(`${job}:${userId}`, 5, 60_000).ok) {
+    throw new Error("Too many requests. Wait a minute and try again.");
+  }
+  return {
+    userId,
+    source,
+    title: String(input.title ?? "").trim().slice(0, 120),
+    script,
+    seriesId: input.seriesId,
+    film: Boolean(input.film),
+    anime: input.anime === true,
+  };
+}
+
+/** ReelWalia Writer, step 1: the season's story. */
+export async function writeStoryAction(input: WriteInput) {
   try {
-    const userId = await getActiveUserId();
-    const source = String(input.source ?? "").trim();
-    const script = String(input.script ?? "").trim();
-    if (!script && source.length < 20) return { error: "Write at least a sentence or two about your story." };
-    if (source.length > MAX_SOURCE_CHARS) {
-      return { error: "This is too long for one episode. Paste one episode at a time, or upload the PDF." };
-    }
-    if (script.length > MAX_SCREENPLAY_CHARS) {
-      return { error: "This script is too long. Split it into parts of about 150 pages." };
-    }
-    if (input.seriesId) {
-      parseUuid(input.seriesId, "seriesId");
-      await verifySeriesOwnership(input.seriesId);
-    }
-    if (!checkRateLimit(`episode-plan:${userId}`, 5, 60_000).ok) {
-      return { error: "Too many requests. Wait a minute and try again." };
-    }
-    return await writeEpisodePlan({
-      userId,
-      source,
-      title: String(input.title ?? "").trim().slice(0, 120),
-      script,
-      seriesId: input.seriesId,
-      film: Boolean(input.film),
-      anime: input.anime === true,
-    });
+    return await writeSeasonStory(await readRequest(input, "season-story"));
+  } catch (error) {
+    return formatActionError(error, "The story could not be written.");
+  }
+}
+
+/** Step 2: three readers find what does not make sense, and it is rewritten. Also does the user's own notes. */
+export async function checkStoryAction(input: WriteInput & { story: unknown; notes: string }) {
+  try {
+    const request = await readRequest(input, "season-check");
+    return await checkSeasonStory({ ...request, story: input.story, notes: String(input.notes ?? "").trim() });
+  } catch (error) {
+    return formatActionError(error, "The story check could not run.");
+  }
+}
+
+export async function writePlanAction(input: WriteInput & { story: unknown }) {
+  try {
+    const request = await readRequest(input, "episode-plan");
+    return await writeEpisodePlan({ ...request, story: input.story });
   } catch (error) {
     return formatActionError(error, "The plan could not be written.");
   }
@@ -71,6 +101,7 @@ export async function reviewPlanAction(input: {
   anime: boolean;
   source: string;
   script: string;
+  story: unknown;
   plan: unknown;
 }) {
   try {
@@ -89,6 +120,7 @@ export async function reviewPlanAction(input: {
       seriesId: input.seriesId,
       film: Boolean(input.film),
       anime: input.anime === true,
+      story: input.story,
       plan: input.plan,
     });
   } catch (error) {
@@ -103,6 +135,8 @@ export async function approvePlanAction(input: {
   film: boolean;
   anime: boolean;
   script: { name: string; text: string } | null;
+  /** Approved together with the script. Null keeps the one the show has. */
+  story: unknown;
   plan: unknown;
 }) {
   try {
@@ -129,12 +163,15 @@ export async function approvePlanAction(input: {
     // The show's look is set by its first episode and reused after that.
     const savedBible = toBible(series?.bible);
     const anime = seriesId ? savedBible.anime === true : input.anime === true;
+    const story = toStory(input.story);
     const bible = {
       ...(savedBible.look ? savedBible : plan.bible),
       // The episode's own line is the fallback, so a new show is never without one.
       synopsis: savedBible.synopsis || plan.bible.synopsis || (seriesId ? "" : plan.logline),
       anime,
+      ...(story ? { story, outline: storyOutline(story) } : {}),
     };
+    const newStory = story !== null && JSON.stringify(story) !== JSON.stringify(savedBible.story ?? null);
     const wardrobe = new Map(
       plan.cast.map((person) => [
         person.name,
@@ -168,7 +205,7 @@ export async function approvePlanAction(input: {
         });
         screenplayId = saved.id;
       }
-    } else if ((!savedBible.look && bible.look) || bible.synopsis !== savedBible.synopsis) {
+    } else if ((!savedBible.look && bible.look) || bible.synopsis !== savedBible.synopsis || newStory) {
       await updateSeries(seriesId, { bible });
     }
     for (const person of newOnes(plan.cast, known.people)) {

@@ -31,16 +31,18 @@ export function joinPages(name: string, pages: string[]): Script {
   return { name: name.slice(0, 120), pages: pages.length, text };
 }
 
-/** Shown wherever the paid writing starts. A script is read twice: by the writer and the story editor. */
-export function writingPrice(scriptChars: number, unit: PriceUnit = "usd"): string {
-  // Opus input is $4 per million tokens, estimated at $5 because its token counts run higher; the second read comes from the cache at a tenth of that.
-  const reading = (scriptChars / 3 / 1_000_000) * 5 * 1.35;
-  const extra = scriptChars > 0 ? reading + 0.05 : 0;
+/**
+ * Shown wherever the paid writing starts. These are estimates: the writer is charged for what it uses.
+ * The story is written and checked, then the script is written and checked, so a screenplay is read four times.
+ */
+export function writingPrice(scriptChars: number, unit: PriceUnit = "usd", job: "all" | "story" | "check" | "script" = "all"): string {
+  // Opus input is $4 per million tokens, estimated at $5 because its token counts run higher. Each pair of reads costs 1.25 + 0.1 of that, as the second comes from the cache.
+  const pairs = job === "all" ? 2 : 1;
+  const reading = (scriptChars / 3 / 1_000_000) * 5 * 1.35 * pairs;
+  const [low, high] = { all: [0.5, 1.3], story: [0.25, 0.75], check: [0.12, 0.4], script: [0.25, 0.65] }[job].map((usd) => usd + reading);
   const cost =
     unit === "credits"
-      ? `about ${usdToCredits(0.2 + extra)} to ${usdToCredits((scriptChars > 0 ? 0.6 : 0.5) + extra)} credits`
-      : scriptChars > 0
-      ? `about $${(0.25 + reading).toFixed(2)} to $${(0.65 + reading).toFixed(2)} with this script`
-      : "20 to 50 cents";
+      ? `about ${usdToCredits(low)} to ${usdToCredits(high)} credits`
+      : `about $${low.toFixed(2)} to $${high.toFixed(2)}${scriptChars > 0 ? " with this script" : ""}`;
   return `Writing usually costs ${cost}. You approve the script before anything else is made.`;
 }

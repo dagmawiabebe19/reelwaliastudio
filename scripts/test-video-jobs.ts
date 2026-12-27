@@ -85,6 +85,8 @@ import {
   blockingOf, continuesShot, HELD_UNTIL, lastFrameArgs, linkStep, writeBlocking,
 } from "@/lib/production/blocking";
 import { mentionsName } from "@/lib/production/name-match";
+import { READERS_SYSTEM, STORY_SYSTEM } from "@/lib/writer/prompts";
+import { pastEpisodes, STORY_SCHEMA, storyGaps, storyOutline, toReaderNotes, toStory } from "@/lib/writer/story";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
 import {
@@ -772,8 +774,10 @@ test("a screenplay is cleaned, and scans and huge files are refused", () => {
   assert.doesNotMatch(script.text, /^\d+\.$/m);
   assert.throws(() => joinPages("scan.pdf", ["", " ", ""]), /scan/);
   assert.throws(() => joinPages("long.pdf", ["word ".repeat(70_000)]), /too long/);
-  assert.match(writingPrice(0), /20 to 50 cents/);
-  assert.match(writingPrice(180_000), /\$0\.6\d to \$1\.0\d/);
+  assert.match(writingPrice(0), /\$0\.50 to \$1\.30/);
+  assert.match(writingPrice(0, "usd", "story"), /\$0\.25 to \$0\.75/);
+  // The story and the script each read the screenplay once in full and once from the cache.
+  assert.match(writingPrice(180_000), /\$1\.3\d to \$2\.1\d with this script/);
 });
 
 test("a weak clip is made again once, within the approved amount", () => {
@@ -1567,4 +1571,81 @@ test("the real video editor saves the very last frame, even when the sound runs 
     const [red, , blue] = await readFile(raw);
     assert.ok(blue > 200 && red < 60, `expected blue, got red ${red}, blue ${blue}`);
   });
+});
+
+const seasonStory = {
+  question: "Will Hana get her brother back?",
+  ending: "She gives up the house to free him.",
+  rules: "A debt passes to the oldest child.",
+  before: "Their father borrowed money.",
+  people: [{ name: "Hana", who: "A nurse", wants: "The letter", needs: "", fears: "", hides: "", believes: "He would do it for me", talks: "Short" }],
+  episodes: [
+    { title: "The letter", logline: "Hana steals a letter.", because: "", choice: "Hana steals it", turn: "It is for her", leaves: "Who wrote it?" },
+    { title: "The price", logline: "Her brother pays.", because: "The theft is seen", choice: "She stays quiet", turn: "He is taken", leaves: "Will she speak?" },
+  ],
+  payoffs: [{ what: "The blue stamp", planted: 1, paid: 2 }],
+  checks: [],
+};
+
+test("a season story is cleaned, saved on the show and sets its episode list", () => {
+  const story = toStory({ ...seasonStory, extra: "x", people: [...seasonStory.people, { who: "no name" }], checks: ["a", 5] })!;
+  assert.equal(story.people.length, 1);
+  assert.deepEqual(story.checks, ["a"]);
+  assert.equal("extra" in story, false);
+  assert.deepEqual(storyOutline(story)[1], { title: "The price", logline: "Her brother pays." });
+  // Saved and read again it is the same, so an unchanged story is never written twice.
+  assert.deepEqual(toBible(JSON.parse(JSON.stringify({ look: "x", story }))).story, story);
+  assert.equal("story" in toBible({ look: "x" }), false);
+  for (const bad of [null, "x", {}, { question: "q", episodes: [] }, { ...seasonStory, question: "" }]) assert.equal(toStory(bad), null);
+  assert.equal(toReaderNotes([{ reader: "nobody", problem: "p" }, { reader: "actor" }]).length, 1);
+});
+
+test("gaps in a season are found before the readers start", () => {
+  assert.deepEqual(storyGaps(toStory(seasonStory)!), []);
+  const broken = toStory({
+    ...seasonStory,
+    ending: "",
+    people: [{ name: "Kevin" }],
+    episodes: seasonStory.episodes.map((episode) => ({ ...episode, because: "", choice: "" })),
+    payoffs: [{ what: "A ring", planted: 2, paid: 2 }, { what: "A key", planted: 1, paid: 9 }],
+  })!;
+  const gaps = storyGaps(broken).join("\n");
+  for (const gap of [/no ending/, /Kevin does not want/, /Kevin has no reason/, /causes episode 2/, /choice in episode 1/, /"A ring" pays off/, /"A key" points/]) {
+    assert.match(gaps, gap);
+  }
+  assert.doesNotMatch(gaps, /causes episode 1/);
+});
+
+test("the writer reads what was really said in earlier episodes", () => {
+  const episodes = [1, 2, 3].map((n) => ({ id: `e${n}`, title: `Title ${n}`, summary: `Summary ${n}.` }));
+  const shots = episodes.map(({ id }) => ({
+    episode_id: id,
+    title: "Kitchen",
+    prompt: `Hana folds a shirt. Hana says "You bought the good coffee."\nHana wears a blue coat\nLook: amber light\nBlocking: Hana left.`,
+  }));
+  const past = pastEpisodes(episodes, shots);
+  assert.equal(past.match(/good coffee/g)?.length, 3);
+  assert.equal(past.match(/folds a shirt/g)?.length, 2, "only the last two episodes are given in full");
+  assert.doesNotMatch(past, /amber light|blue coat|Blocking/);
+  assert.ok(past.indexOf("Title 1") < past.indexOf("Title 3"));
+  const short = pastEpisodes(episodes, shots, 150);
+  assert.match(short, /Episode 1, Title 1\. Summary 1/);
+  assert.equal(pastEpisodes([], []), "");
+});
+
+test("the writer and the readers share one strict shape", () => {
+  const strict = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    const item = node as Record<string, unknown>;
+    if (item.type === "object") {
+      assert.equal(item.additionalProperties, false);
+      assert.deepEqual(item.required, Object.keys(item.properties as object));
+    }
+    Object.values(item).forEach(strict);
+  };
+  strict(STORY_SCHEMA);
+  for (const system of [STORY_SYSTEM, READERS_SYSTEM]) {
+    assert.doesNotMatch(system, /undefined|\[object/);
+    assert.match(system, /never contradict what is known/);
+  }
 });

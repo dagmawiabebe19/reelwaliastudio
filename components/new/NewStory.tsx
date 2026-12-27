@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Trash2 } from "lucide-react";
-import { approvePlanAction, reviewPlanAction, writePlanAction } from "@/app/(app)/new/actions";
+import { approvePlanAction, checkStoryAction, reviewPlanAction, writePlanAction, writeStoryAction } from "@/app/(app)/new/actions";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 import { usePrice } from "@/components/credits/PriceProvider";
@@ -27,6 +28,7 @@ import {
 import { writingPrice } from "@/lib/episode-plan/screenplay";
 import { MAX_SYNOPSIS, type SeriesBible } from "@/lib/episode-plan/series";
 import { canWrite, StoryFields } from "@/components/new/StoryFields";
+import { SeasonStoryView } from "@/components/writer/SeasonStoryView";
 
 export type StoryShow = {
   id: string;
@@ -39,6 +41,7 @@ export type StoryShow = {
   scriptChars: number;
 };
 
+type Step = "story" | "readers" | "writing" | "checking";
 const field = "studio-input";
 const BEAT_LABELS: Record<Beat, string> = {
   hook: "Hook",
@@ -64,7 +67,7 @@ export function NewStory({
   const showId = show?.id ?? null;
   const { unit, fromUsd } = usePrice();
   const [draft, setDraft] = useState<Draft>(initialDraft ?? { ...EMPTY_DRAFT, source: idea });
-  const [busy, setBusy] = useState<"writing" | "checking" | "saving" | null>(null);
+  const [busy, setBusy] = useState<Step | "saving" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const started = useRef(false);
@@ -77,7 +80,7 @@ export function NewStory({
     const next = saved && (saved.plan || !idea) ? saved : null;
     if (next) setDraft(next);
     setLoaded(true);
-    if (!showId && takeStart() && next && !next.plan) void write(next);
+    if (takeStart() && next && !next.plan) void write(next);
     // Only on first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -104,6 +107,7 @@ export function NewStory({
         anime: from.anime,
         source: from.source,
         script: from.script?.text ?? "",
+        story: from.story,
         plan: current,
       });
       if ("plan" in result && result.plan) change({ plan: result.plan, fixes: result.fixes });
@@ -114,10 +118,48 @@ export function NewStory({
     setBusy(null);
   }
 
-  async function write(from: Draft) {
+  /** The season story comes first, once per show. It is kept as soon as it exists, because it was paid for. */
+  async function writeStory(from: Draft): Promise<Draft | null> {
+    const request = {
+      seriesId: showId,
+      film: show?.film ?? from.film,
+      anime: from.anime,
+      source: from.source,
+      title: from.showTitle.trim(),
+      script: from.script?.text ?? "",
+    };
+    setBusy("story");
+    const written = await writeStoryAction(request);
+    if (!("story" in written) || !written.story) {
+      setError(("error" in written && written.error) || "The story could not be written.");
+      return null;
+    }
+    let next: Draft = { ...from, story: written.story, readerNotes: null };
+    change({ story: next.story, readerNotes: null });
+    setBusy("readers");
+    // A failed check still leaves a story to write from.
+    const checked = await checkStoryAction({ ...request, story: next.story, notes: "" }).catch(() => null);
+    if (checked && "story" in checked && checked.story) {
+      next = { ...next, story: checked.story, readerNotes: checked.notes };
+      change({ story: next.story, readerNotes: next.readerNotes });
+    }
+    return next;
+  }
+
+  async function write(start: Draft) {
+    let from = start;
     setBusy("writing");
     setError(null);
     try {
+      if (!from.story && !show?.bible.story) {
+        const next = await writeStory(from);
+        if (!next) {
+          setBusy(null);
+          return;
+        }
+        from = next;
+        setBusy("writing");
+      }
       const result = await writePlanAction({
         seriesId: showId,
         film: show?.film ?? from.film,
@@ -125,6 +167,7 @@ export function NewStory({
         source: from.source,
         title: from.showTitle.trim(),
         script: from.script?.text ?? "",
+        story: from.story,
       });
       if ("plan" in result && result.plan) {
         change({
@@ -152,6 +195,7 @@ export function NewStory({
         film: draft.film,
         anime: draft.anime,
         script: draft.script && { name: draft.script.name, text: draft.script.text },
+        story: draft.story,
         plan,
       });
       if ("url" in result && result.url) {
@@ -173,7 +217,7 @@ export function NewStory({
     </p>
   ) : null;
 
-  if (busy === "writing" || busy === "checking") return <Writing step={busy} />;
+  if (busy && busy !== "saving") return <Writing step={busy} withStory={!show?.bible.story} />;
 
   if (!plan) {
     return (
@@ -207,7 +251,14 @@ export function NewStory({
           </Field>
         ) : (
           <>
-            <StoryFields value={draft} onChange={change} tall />
+            <StoryFields
+              value={draft}
+              // A different idea needs a different story.
+              onChange={(patch) =>
+                change("source" in patch || "script" in patch ? { ...patch, story: null, readerNotes: null } : patch)
+              }
+              tall
+            />
             <Field label="Shape">
               <select
                 className="studio-select"
@@ -225,7 +276,11 @@ export function NewStory({
           <Button type="submit" disabled={!canWrite(draft)}>
             {show ? "Write this episode" : "Build my series"}
           </Button>
-          <p className="text-sm text-muted">{writingPrice(show ? show.scriptChars : (draft.script?.text.length ?? 0), unit)}</p>
+          <p className="text-sm text-muted">{writingPrice(
+              show ? show.scriptChars : (draft.script?.text.length ?? 0),
+              unit,
+              draft.story || show?.bible.story ? "script" : "all",
+            )}</p>
         </div>
       </form>
     );
@@ -235,6 +290,7 @@ export function NewStory({
   const seconds = planSeconds(plan);
   const newCast = newOnes(plan.cast, known.people);
   const newPlaces = newOnes(plan.places, known.places);
+  const story = draft.story ?? show?.bible.story ?? null;
 
   return (
     <div className="space-y-6 pb-24">
@@ -282,6 +338,18 @@ export function NewStory({
           void check(draft, plan);
         }}
       />
+
+      {story ? (
+        <details className="rounded-lg border border-border bg-surface p-4 text-sm">
+          <summary className="focus-ring cursor-pointer rounded font-semibold text-foreground">The season story</summary>
+          <div className="mt-3">
+            <SeasonStoryView story={story} notes={draft.readerNotes} />
+            <Link href={showId ? `/writer?series=${showId}` : "/writer"} className="focus-ring mt-4 inline-block rounded text-foreground underline">
+              Change the story in ReelWalia Writer
+            </Link>
+          </div>
+        </details>
+      ) : null}
 
       <section>
         <h2 className="mb-2 text-base font-semibold text-foreground">Cast and places</h2>
@@ -452,19 +520,26 @@ export function NewStory({
   );
 }
 
-function Writing({ step }: { step: "writing" | "checking" }) {
-  const steps = [
-    { key: "writing", label: "Writing the hook, the tension and the cliffhanger" },
-    { key: "checking", label: "Story editor is checking it against your idea" },
+function Writing({ step, withStory }: { step: Step; withStory: boolean }) {
+  const steps: { key: Step; label: string }[] = [
+    ...(withStory
+      ? ([
+          { key: "story", label: "Working out the people, the ending and how each episode leads to the next" },
+          { key: "readers", label: "Three readers are looking for anything that doesn't make sense" },
+        ] as const)
+      : []),
+    { key: "writing", label: "Writing the script" },
+    { key: "checking", label: "Reading every line aloud and fixing what sounds false" },
   ];
+  const now = steps.findIndex((item) => item.key === step);
   return (
     <div className="mx-auto max-w-xl py-16" role="status">
       <h1 className="font-display text-3xl tracking-tight text-foreground">Building your story</h1>
-      <p className="mt-1 text-sm text-muted">Two or three minutes. Keep this page open.</p>
+      <p className="mt-1 text-sm text-muted">{withStory ? "Up to ten minutes" : "Up to five minutes"}. Keep this page open.</p>
       <ol className="mt-6 space-y-3 text-sm">
         {steps.map((item, index) => {
           const active = item.key === step;
-          const done = step === "checking" && index === 0;
+          const done = index < now;
           return (
             <li key={item.key} className={`flex items-center gap-3 ${active ? "text-foreground" : "text-muted"}`}>
               {active ? (

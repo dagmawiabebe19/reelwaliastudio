@@ -1,5 +1,6 @@
 import { toAd, type AdSettings } from "@/lib/ads/settings";
 import { GRADES, toGrade, type Grade } from "@/lib/film/sound-plan";
+import { toStory, type SeasonStory } from "@/lib/writer/story";
 
 /** A show's look, music and sound, decided once and reused by every episode. Pure code. */
 export type OutlineEpisode = { title: string; logline: string };
@@ -12,6 +13,8 @@ export type SeriesBible = {
   music: string;
   sound: string;
   outline: OutlineEpisode[];
+  /** The season story every script is written from. Older shows have none until one is written. */
+  story?: SeasonStory;
   /** Put away: left out of the home page and show lists. Nothing is deleted. */
   hidden?: boolean;
   /** Drawn as 2D anime. Chosen when the show is made, and never changed after. */
@@ -38,6 +41,7 @@ export const isHiddenShow = (show: { bible?: unknown }) => toBible(show.bible).h
 export function toBible(raw: unknown): SeriesBible {
   const input = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const ad = toAd(input.ad);
+  const story = toStory(input.story);
   return {
     synopsis: text(input.synopsis, MAX_SYNOPSIS),
     look: text(input.look, 600),
@@ -48,6 +52,7 @@ export function toBible(raw: unknown): SeriesBible {
       .slice(0, MAX_OUTLINE)
       .map((item) => ({ title: text(item?.title, 120), logline: text(item?.logline, 400) }))
       .filter((item) => item.title || item.logline),
+    ...(story ? { story } : {}),
     ...(input.hidden === true ? { hidden: true } : {}),
     ...(input.anime === true ? { anime: true } : {}),
     ...(ad ? { ad } : {}),
