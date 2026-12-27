@@ -112,7 +112,7 @@ export function planFilmFinish(input: FilmBrief): FilmFinishPlan {
       `Moments: ${beats.join("; ")}.`,
       input.ad
         ? "This is a commercial. Start with an immediate hook, stay sparse under dialogue, lift when the product appears, and finish on one clean, satisfying final hit over the closing logo."
-        : "Start with an immediate hook, stay sparse under dialogue, build tension steadily, and end on an unresolved cliffhanger.",
+        : "Score it like a great film: restrained, sparse or silent under dialogue, following the feeling and never telling the audience what to feel. No stings or jolts. End unresolved, on a held note or silence.",
     ]
       .join(" ")
       .slice(0, 1800),

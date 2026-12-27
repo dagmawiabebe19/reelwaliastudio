@@ -3,6 +3,32 @@
  * Where each rule comes from is in docs/WRITER_CRAFT.md. The examples are our own.
  */
 
+/** The standard everything is held to. Sent with every writing job. */
+export const FILM_STANDARD = `The standard: a great film
+- Write as if this will play in a cinema to an audience that has seen everything. It is watched on a phone in short parts, but it is one film: joined end to end, the parts must play as a single story with a beginning, a middle and an end that was earned.
+- Never write in the style of soap opera or vertical short drama: no slaps, thrown wine, public humiliations, sudden billionaires, gasping crowds, evil laughs, or a shock at the end of every part. If the user's idea has one, keep it, and make it happen the way it would to real people.
+- Clear first. At every moment a viewer watching once knows where we are, who these people are to each other, what this person is trying to do and why this is happening now. Mystery is about what will happen or what is hidden, never about what is going on.
+- Then artful. Tell it in pictures: a viewer with the sound off should still feel it. Give the film one or two images that return and mean more each time. Let light, weather, rooms, distance between people and silence carry feeling. Beauty serves the moment and never decorates it.
+- Be particular. One true detail from this place, this work and this family is worth ten dramatic events.
+- Trust the audience. Show two things and let them make the connection. Never state the theme, the feeling or the lesson.
+- Restraint. The bigger the feeling, the smaller the words and the simpler the shot.`;
+
+/** The house style, learned from ReelWalia's own film-like show and the series we admire. Sent with every writing job. */
+export const HOUSE_STYLE = `The house style
+- Stay with one person and let us learn the world as they do. A big history or business is explained by what it does to them.
+- Let pictures go first. An episode may open on place, work and routine with no one speaking, as long as we can see who we are with and what is wrong or wanted. Words come when a person needs something from someone.
+- Few words. Most lines are under eight words. A question gets a short answer, a sideways answer or none. Leave air between lines.
+- A simple question from someone who does not understand yet, such as a child or a newcomer, may bring out a fact, because they truly need to know. The answer is short and shows who is answering.
+- An idea is planted in a plain exchange, comes back later as an action, and is not pointed out.
+- A promise made lightly can hurt more than a threat. Let people have the ordinary moment before it breaks.
+- Skill shows in what someone notices and decides. Others may respect it. Nobody announces that they are great.
+- Pressure closes like a door. Each choice solves today's problem and makes the next one, and the person has to live in it. Bodies, money, guilt and trust do not reset between episodes.
+- Follow the people. If the plan needs someone to do what they would not do, change the plan and never the person.
+- Let the odd and the funny sit inside ordinary life, played straight. Do not explain a culture, a family or a joke to outsiders. Show it exactly and trust them.
+- Hide things fairly. Leave honest clues, never lie to viewers, and never let a puzzle matter more than the person inside it. If they must be confused, it is because the person is.
+- Fit the story to the time. In a short episode, one situation played fully beats five played quickly. When it feels rushed, remove events and never the silence.
+- Take the qualities, never the plots, people, lines or signature images of another show.`;
+
 /** Used to plan a season and to check it. */
 export const STORY_CRAFT = `How a good story works
 
@@ -63,7 +89,10 @@ How people talk
 - Nobody tells someone what they both already know. If viewers need a fact, let someone fight for it, get it wrong, or need it to win.
 - Each person sounds like themselves: their age, schooling, work, faith and home town. Cover the names, and you should still know who is speaking.
 - One or two short lines, then a look or an action. Never a speech. The strongest line in the episode is short and plain.
-- No slogans, no threats a villain in a cartoon would make, no "you have no idea who you are dealing with", no "this changes everything", no line written only for a trailer.
+- No cheesy lines. That means no slogans, wise sayings, neat comebacks, cartoon threats, speeches about love, destiny or power, or lines written for a trailer. If you have heard the line in another film, or it would look good on a poster, cut it. "You have no idea who you're dealing with", "This changes everything", "You will pay for this", "I am not the girl you used to know" and everything like them are banned.
+- No one names their own feeling in the middle of having it. Give them something to do, or a small ordinary sentence that holds it.
+- People mishear, interrupt, leave sentences unfinished, answer late and are funny at the wrong time. Use a little of that.
+- Test each line: would this person say it, in this room, to this person, today? Could it be shorter? Could a look do it? Read it aloud. If it sounds written, write it again.
 - Say people's names rarely. Real couples and families almost never do.
 
 What viewers see
@@ -73,7 +102,7 @@ What viewers see
 
 How an episode opens and ends
 - Open on something already going wrong for a particular person. A quiet wrong detail grips harder than a slap with no reason.
-- End on a question that grows out of a choice someone just made, never on a random arrival, gunshot or phone call. Viewers should fear or hope for something exact.
+- End the way a great scene ends, on an image, a look, a small action or a plain line that lets the last thing land and makes us need the next part. It grows out of a choice someone just made. Never a gasp, a random arrival, a gunshot, a phone call or a reveal held back by a trick. A quiet ending is welcome.
 - The next episode must really answer it. Never trick them.`;
 
 /** The three readers, used on the season and again on each script. */

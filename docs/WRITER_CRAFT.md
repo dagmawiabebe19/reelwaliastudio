@@ -4,6 +4,42 @@ What ReelWalia Writer has been taught, and where each lesson comes from.
 
 These lessons come from writers' interviews, talks and essays, two classic plays, and studies of AI writing. No full Hollywood screenplays were read or copied. The examples are our own. The exact words the AI is given are in `lib/writer/craft.ts`, so change them there too when a lesson changes.
 
+## The standard
+
+A great film, told in short parts. Not a vertical drama. This is Dag's direction, given December 27, 2026.
+
+- **Clear:** someone watching once always knows who these people are, what they want and why this is happening now.
+- **Artful:** the story is told in pictures, returning images, light and silence.
+- **Human dialogue:** no slogans, speeches, cartoon threats or trailer lines. The studio also flags common cheesy lines by itself.
+- **Quiet endings are welcome:** an episode ends on a moment that lands, not on a forced shock.
+
+The editor, the composer and the final check follow the same standard.
+
+## The house style
+
+The model is our own show, [The Age of Princes](https://www.reelwalia.com/series/the-age-of-princes). These notes are our reading of the published English captions of Episodes 1 to 4 and still frames taken every eight seconds from Episode 1.
+
+| What it does | What the writer learns |
+|---|---|
+| The first captioned line of Episode 1 comes at 1:14 | Pictures go first. Words wait until someone needs something. |
+| Episode 1 opens on a wounded young man, gives one sentence of history on screen, then follows a father and son walking | Danger first, then the person, then the world |
+| Episodes 1 to 3 have fewer than 90 spoken words each | Say less |
+| Almost every line is a few words long | Short questions, shorter answers, air between them |
+| A boy asks simple questions about land, war and family | Viewers learn the history because he needs to |
+| An idea taught to the boy in Episode 1 comes back in Episode 2 | Plant it plainly, return to it, do not point at it |
+| An easy promise in Episode 1 is broken by the end | An ordinary moment makes the loss hurt |
+| The free episodes run about 3 to 4 minutes | Quiet needs time |
+
+Three series sit beside it:
+
+| Series | Lesson | What the writer does |
+|---|---|---|
+| Breaking Bad | Do not force people to reach a plot point; [keep asking where each one's head is](https://www.thebeliever.net/logger/2013-10-15-wed-just-let-the-sky-tell-our-story/). Its creator's favourite moments are [the ones without words](https://www.iftn.ie/news/?act1=record&only=1&aid=73&rid=4284389&tpl=archnews&force=1). | Changes the plan, never the person. Lets actions have lasting costs. |
+| Atlanta | Stay [grounded in reality](https://www.complex.com/pop-culture/a/julian-kimble/atlanta-fx-created-its-own-universe), then change one thing slightly. [Do not explain the culture](https://www.vulture.com/article/stephen-glover-atlanta-interview.html). | Plays odd moments straight and trusts viewers |
+| Westworld | [Play fair](https://mashable.com/article/westworld-season-1-spoilers-finale-man-in-black-william-wyatt-dolores-lost) and leave small clues. [Caring about the people](https://www.televisionacademy.com/features/news/features/art-darkness) matters more than following every turn. | Hides things honestly and keeps the person first |
+
+We take the qualities, never the plots, people or lines.
+
 ## How it writes
 
 1. **The story.** Who the people are, what happened before, how their world works, the ending, then each episode in order. No script yet.

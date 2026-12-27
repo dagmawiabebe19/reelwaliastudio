@@ -44,10 +44,10 @@ export type StoryShow = {
 type Step = "story" | "readers" | "writing" | "checking";
 const field = "studio-input";
 const BEAT_LABELS: Record<Beat, string> = {
-  hook: "Hook",
+  hook: "Opening",
   rising: "Tension rises",
-  turn: "Twist",
-  cliffhanger: "Cliffhanger",
+  turn: "Turn",
+  cliffhanger: "Ending",
 };
 
 /** A new series, or a new episode when `show` is given. */
@@ -237,7 +237,7 @@ export function NewStory({
               ? show.scriptChars
                 ? "Written from your screenplay. The cast, look and music stay the same."
                 : "Say what happens. The cast, look and music stay the same."
-              : "Tell your idea, paste a script or upload a screenplay. The Studio keeps your story and turns it into a series with a strong hook, rising tension and a cliffhanger."}
+              : "Tell your idea, paste a script or upload a screenplay. The Studio keeps your story and writes it like a film, told in short episodes."}
           </p>
         </header>
         {show ? (
@@ -579,13 +579,13 @@ function StorySummary({
       <dl className="space-y-2">
         {hook ? (
           <div>
-            <dt className="text-muted">Hook</dt>
+            <dt className="text-muted">Opening</dt>
             <dd className="text-foreground">{hook}</dd>
           </div>
         ) : null}
         {cliffhanger ? (
           <div>
-            <dt className="text-muted">Cliffhanger</dt>
+            <dt className="text-muted">Ending</dt>
             <dd className="text-foreground">{cliffhanger}</dd>
           </div>
         ) : null}

@@ -42,7 +42,7 @@ export function IdeaBox() {
     <section className="rounded-xl border border-border bg-surface p-5 sm:p-8">
       <h1 className="font-display text-3xl tracking-tight text-foreground sm:text-4xl">Make a new series</h1>
       <p className="mt-2 max-w-xl text-sm text-muted">
-        Tell your idea, paste a script or upload a screenplay. The Studio rewrites it as a microdrama, casts it, films it, scores it and
+        Tell your idea, paste a script or upload a screenplay. The Studio writes it like a film in short episodes, casts it, films it, scores it and
         gives you a finished episode to download.
       </p>
       <form

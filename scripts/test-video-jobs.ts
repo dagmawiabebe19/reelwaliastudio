@@ -41,6 +41,7 @@ import { estimateVideoCredits } from "@/lib/credits/pricing";
 import { chargedUsd, creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
 import {
   applyReview,
+  cheesyLines,
   finishPrompt,
   joinVoice,
   normalizePlan,
@@ -731,7 +732,7 @@ test("a story keeps its look, clothes and beats, and weak spots are found", () =
   assert.equal(spokenWords(plan.shots[1].prompt), 3);
   const problems = storyProblems(plan).join("\n");
   assert.match(problems, /50 seconds/);
-  assert.match(problems, /not a cliffhanger/);
+  assert.match(problems, /not marked as the ending/);
   assert.match(problems, /goes back to Garage/);
   assert.deepEqual(splitVoice(joinVoice(plan.cast[0])), { look: "30s", wardrobe: "a red silk dress", voice: "low" });
   const clothes = new Map([["Sara", "a red silk dress"]]);
@@ -1337,8 +1338,8 @@ test("an ad stays an ad, and shows stay shows", () => {
 test("the editor, composer and checker know it is a commercial", () => {
   const drama = editSystem();
   const ad = editSystem(adSettings);
-  assert.match(drama, /cliffhanger/i);
-  assert.doesNotMatch(ad, /cliffhanger|seen the show|65 to 95/i);
+  assert.match(drama, /last shot's strongest moment/);
+  assert.doesNotMatch(ad, /cliffhanger|strongest moment: a face|award-winning film|seen the show|65 to 95/i);
   for (const part of [/commercials editor/, /between 24 and 27\.5 seconds/, /call to action/, /heard of the product/, /without its end card/]) assert.match(ad, part);
   const exec = systemFor(adSettings);
   for (const part of [/30 second commercial for Fresh Roast/, /never ask for a question or a cliffhanger/, /product's own label/]) assert.match(exec, part);
@@ -1352,8 +1353,8 @@ test("the editor, composer and checker know it is a commercial", () => {
   const music = (plan: { cues: Array<{ role: string; seconds: number; prompt: string }> }) => plan.cues.find((cue) => cue.role === "music")!;
   const plan = planFilmFinish({ ...brief, ad: adSettings });
   assert.match(music(plan).prompt, /This is a commercial/);
-  assert.doesNotMatch(music(plan).prompt, /cliffhanger/);
-  assert.match(music(planFilmFinish(brief)).prompt, /cliffhanger/);
+  assert.doesNotMatch(music(plan).prompt, /like a great film/);
+  assert.match(music(planFilmFinish(brief)).prompt, /like a great film/);
   const shots = [{ title: "A", start: 0, seconds: 15, takeId: "a" }, { title: "B", start: 15, seconds: 15, takeId: "b" }] as unknown as typeof plan.shots;
   const pieces = [{ clip: 0, from: 0, to: 12, why: "" }, { clip: 1, from: 15, to: 29, why: "" }];
   const after = planAfterEdit({ ...plan, shots }, { pieces, card: 4 }, [{ start: 0 }, { start: 15 }]);
@@ -1648,4 +1649,21 @@ test("the writer and the readers share one strict shape", () => {
     assert.doesNotMatch(system, /undefined|\[object/);
     assert.match(system, /never contradict what is known/);
   }
+});
+
+test("lines heard in too many films are caught, and plain ones are left alone", () => {
+  assert.deepEqual(
+    cheesyLines('Kevin says "You have no idea who you\u2019re dealing with." Zuri says "You bought the good coffee." Kevin says \u201cThis changes everything.\u201d'),
+    ["You have no idea who you\u2019re dealing with.", "This changes everything."],
+  );
+  // Only speech counts, never the description.
+  assert.deepEqual(cheesyLines("The light says this changes everything. Hana pays the bill."), []);
+  assert.deepEqual(cheesyLines('Hana says "You will pay the driver?" Tom says "It\u2019s over there."'), []);
+});
+
+test("nothing in the writer asks for the vertical drama style", () => {
+  for (const file of ["lib/episode-plan/write.ts", "lib/writer/prompts.ts", "lib/film/edit-rules.ts", "lib/film/exec-note.ts"]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /microdrama|on a vertical drama|of a vertical drama|hit vertical/i, file);
+  }
+  for (const system of [STORY_SYSTEM, READERS_SYSTEM]) assert.match(system, /The standard: a great film/);
 });

@@ -110,7 +110,7 @@ export function StoryFields({
           <div className="min-w-0 flex-1 text-sm" role="status">
             <p className="truncate font-medium text-foreground">{script.name}</p>
             <p className="text-muted">
-              {script.pages} {script.pages === 1 ? "page" : "pages"} read. It will be rewritten as a microdrama first.
+              {script.pages} {script.pages === 1 ? "page" : "pages"} read. It will be adapted into short episodes first.
             </p>
           </div>
           <button

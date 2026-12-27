@@ -19,7 +19,7 @@ export type PlanShot = {
   people: string[];
   place: string;
 };
-/** How the idea or script was turned into a microdrama. */
+/** How the idea or script was turned into an episode. `hook` is its opening and `cliffhanger` its ending; the names are kept for saved work. */
 export type Adaptation = { hook: string; cliffhanger: string; kept: string[]; changed: string[] };
 export type EpisodePlan = {
   showTitle: string;
@@ -279,6 +279,26 @@ export function spokenWords(prompt: string): number {
   );
 }
 
+/** Lines everyone has heard before. Only plain cases: the readers judge the rest. */
+const CHEESY = [
+  /\bno idea (?:who|what) you(?:'|\u2019)?re (?:dealing|messing)\b/i,
+  /\b(?:this|that) changes everything\b/i,
+  /\byou(?:(?:'|\u2019)ll| will) (?:pay for (?:this|that|what)|regret (?:this|that|it)|be sorry)\b/i,
+  /\bnot the (?:same )?(?:girl|boy|man|woman|person) (?:you|i) (?:used to|once|knew|married)\b/i,
+  /\b(?:it(?:'|\u2019)s|this is) (?:not over|far from over|only the beginning|just the beginning)\b/i,
+  /\bgame (?:is )?over\b/i,
+  /\bhow dare you\b/i,
+  /\bdo you (?:even )?know who i am\b/i,
+  /\bi(?:'|\u2019)ll make you (?:pay|suffer|regret)\b/i,
+  /\byou(?:'|\u2019)ll never get away with\b/i,
+  /\b(?:we|you) (?:need|have) to talk\b/i,
+  /\bi can explain\b/i,
+  /\bit(?:'|\u2019)s not what it looks like\b/i,
+];
+export function cheesyLines(prompt: string): string[] {
+  return [...prompt.matchAll(/["\u201c]([^"\u201c\u201d]+)["\u201d]/g)].map((m) => m[1].trim()).filter((line) => CHEESY.some((rule) => rule.test(line)));
+}
+
 /** Things code can catch before the story editor reads the plan. */
 export function storyProblems(plan: EpisodePlan): string[] {
   const problems: string[] = [];
@@ -286,13 +306,16 @@ export function storyProblems(plan: EpisodePlan): string[] {
   if (seconds < 60 || seconds > 90) {
     problems.push(`The episode is ${seconds} seconds. It should be 60 to 90, unless the user asked otherwise.`);
   }
-  if (plan.shots[0].beat !== "hook") problems.push("Shot 1 is not a hook.");
-  if (plan.shots.at(-1)!.beat !== "cliffhanger") problems.push("The last shot is not a cliffhanger.");
+  if (plan.shots[0].beat !== "hook") problems.push("Shot 1 is not marked as the opening (hook).");
+  if (plan.shots.at(-1)!.beat !== "cliffhanger") problems.push("The last shot is not marked as the ending (cliffhanger).");
   const seen = new Set<string>();
   plan.shots.forEach((shot, i) => {
     const n = i + 1;
     if (spokenWords(shot.prompt) > shot.seconds * 2.5) {
       problems.push(`Shot ${n} has too many spoken words for ${shot.seconds} seconds.`);
+    }
+    for (const line of cheesyLines(shot.prompt)) {
+      problems.push(`Shot ${n} has a line heard in too many films: "${line}" Write what this person would really say, unless the user wrote it.`);
     }
     if (withoutBlocking(shot.prompt).length > 1800) problems.push(`Shot ${n} is too long. Keep it under 1500 characters.`);
     if (shot.place && shot.place !== plan.shots[i - 1]?.place && seen.has(shot.place)) {

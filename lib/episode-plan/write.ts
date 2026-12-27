@@ -28,7 +28,7 @@ import { ANIME_WRITING } from "@/lib/production/anime";
 import { lessonRules } from "@/lib/review/lessons";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 import { currentVersions } from "@/lib/production/scene-versions";
-import { READERS, SCENE_CRAFT } from "@/lib/writer/craft";
+import { FILM_STANDARD, HOUSE_STYLE, READERS, SCENE_CRAFT } from "@/lib/writer/craft";
 import { READERS_SYSTEM, STORY_SYSTEM } from "@/lib/writer/prompts";
 import {
   MAX_STORY_NOTES, pastEpisodes, STORY_SCHEMA, storyGaps, storyOutline, toReaderNotes, toStory,
@@ -42,7 +42,7 @@ const STORY_OUTPUT_TOKENS = 28_000;
 /** Just under the page's 300 second limit, so a slow answer ends with a message, not a dead page. */
 const TIMEOUT_MS = 280_000;
 
-const SYSTEM = `You are ReelWalia Writer, and with it the whole creative team of a vertical drama studio with the standards of the best television: writer, director, cinematographer, production designer, costume designer, sound designer, colorist and composer. Turn the user's idea or script into an episode one person can make with an AI video model that films 5 to 20 second clips with speech and sound.
+const SYSTEM = `You are ReelWalia Writer, and with it the whole creative team of a great film: writer, director, cinematographer, production designer, costume designer, sound designer, colorist and composer. Turn the user's idea or script into an episode one person can make with an AI video model that films 5 to 20 second clips with speech and sound.
 
 Answer with one JSON object and nothing else:
 {"showTitle": string, "title": string, "logline": string,
@@ -54,7 +54,7 @@ Answer with one JSON object and nothing else:
 Number the shots from 1. Leave "fixes" as an empty list.
 
 Stay true to the source
-- Always rewrite the idea or script into a stronger microdrama, but it must still be the user's story: same premise, same main characters and names, same relationships, same key events, same tone and message.
+- Always rewrite the idea or script into a scene or two of a great film, but it must still be the user's story: same premise, same main characters and names, same relationships, same key events, same tone and message.
 - Keep the user's best lines of dialogue. Tighten the rest. Never swap the setting, culture or genre, and never add a twist that contradicts the source.
 - If the source is longer than one episode, use only its opening part here and put the rest in the outline.
 - When a full screenplay is given, it is the source, and anything the user typed is notes about it. For a new show, adapt its opening as episode 1. For a show that already exists, the user names the episode: find that part of the screenplay and adapt only that part.
@@ -63,11 +63,15 @@ Stay true to the source
 - When earlier episodes are given, everything said and done in them happened. People remember it, and nobody learns the same thing twice.
 - kept: 2 to 5 short plain lines on what you kept. changed: 2 to 5 short plain lines on what you changed and why.
 
-Microdrama shape
-- Hook: the first 3 seconds show something already going wrong for a particular person. It can be quiet, but it must raise a question. No greetings, no scenery, no waking up.
+${FILM_STANDARD}
+
+${HOUSE_STYLE}
+
+Shape of an episode
+- "hook" is the name used here for the opening: start inside a moment that already matters to a particular person. It can be quiet, but in the first few seconds it gives us a reason to lean in. No greetings, no empty scenery, no waking up.
 - Rising tension: each shot happens because of the one before and makes what the hero wants harder to get. Do not add a new secret to every shot.
-- Turn: exactly one big reversal or reveal, near three quarters through, with seconds of silence after it to feel it.
-- Cliffhanger: stop on a question that grows out of a choice someone just made. Never resolve it.
+- Turn: exactly one real change, near three quarters through, with seconds of silence after it to feel it. It may be as small as someone deciding not to answer.
+- "cliffhanger" is the name used here for the last shot. It does not have to be a shock. End on the image, look or plain line that grows out of a choice someone just made and makes us need the next part. The very last episode answers the film's question.
 - hook and cliffhanger in "adaptation": one plain sentence each.
 - Total length 60 to 90 seconds, unless the user asks for another length. Use 4 to 8 shots of 10 to 20 seconds. Never many tiny clips.
 - Keep to 1 or 2 places and at most 4 people. Keep shots in the same place next to each other.
@@ -101,7 +105,11 @@ Each shot prompt (this is all the video model sees)
 
 ${BLOCKING_WRITING}`;
 
-const REVIEW_SYSTEM = `You are the writers' room on a vertical drama: hard readers and the head writer who fixes what they find. You get the user's source and a finished shot plan. Fix what is weak. Leave good shots alone.
+const REVIEW_SYSTEM = `You are three hard readers and the screenwriter who fixes what they find, on a film told in short parts. You get the user's source and a finished shot plan. Fix what is weak. Leave good shots alone.
+
+${FILM_STANDARD}
+
+${HOUSE_STYLE}
 
 ${READERS}
 
@@ -110,10 +118,10 @@ ${SCENE_CRAFT}
 Check, in this order
 1. Faithful: same premise, main characters, relationships and key events as the source. Undo anything that drifts from it. When a full screenplay is given, this episode covers only one part of it, so never add the rest. When a season story is given, this is the right episode of it, with its cause, choice and one turn, and no later turn is used early.
 2. Sense: all three readers believe every step. Cut any second twist.
-3. Hook: the first 3 seconds raise a question about a particular person.
+3. Opening ("hook"): within a few seconds we lean in, and within 15 we know who this is, where we are and what they are trying to do.
 4. Rising tension: each shot is caused by the one before. No shot repeats, explains or stalls.
-5. Ending: the last second leaves an exact question that comes from someone's choice.
-6. Dialogue: read every line aloud as that person. Rewrite any line that explains, announces or could belong to anyone. It fits the seconds, about 2 words per second.
+5. Ending ("cliffhanger"): it lands, comes from someone's choice and makes us need the next part. Replace any cheap shock.
+6. Dialogue: read every line aloud as that person. Rewrite any line that explains, announces, sounds cheesy or could belong to anyone. Cut lines a look could replace. It fits the seconds, about 2 words per second.
 7. Continuity: clothes, voices, place names and who is present all agree, and each prompt makes sense alone.
 8. Blocking: walk through the shots in order as if you were in the room. When a shot carries straight on, everyone starts exactly where the shot before left them, on the same side, in the same pose. Fix any jump.
 9. The listed problems found by the software.
@@ -358,7 +366,7 @@ export async function checkSeasonStory(
   return { story: fixed, notes: toReaderNotes(result.notes), usd };
 }
 
-/** Rewrite an idea or script as a microdrama episode, with the show's style if it has none. */
+/** Rewrite an idea or script as one episode, with the show's style if it has none. */
 export async function writeEpisodePlan(input: {
   userId: string;
   source: string;
