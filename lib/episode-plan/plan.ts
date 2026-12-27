@@ -299,12 +299,32 @@ export function cheesyLines(prompt: string): string[] {
   return [...prompt.matchAll(/["\u201c]([^"\u201c\u201d]+)["\u201d]/g)].map((m) => m[1].trim()).filter((line) => CHEESY.some((rule) => rule.test(line)));
 }
 
+/** No episode is longer than this. */
+export const MAX_EPISODE_SECONDS = 90;
+
+/** Brings a long episode down to the limit, a second at a time, from the shots with the most quiet to spare. */
+export function fitEpisode(plan: EpisodePlan): EpisodePlan {
+  const seconds = plan.shots.map((shot) => shot.seconds);
+  const words = plan.shots.map((shot) => spokenWords(shot.prompt) / 2.5);
+  let over = planSeconds(plan) - MAX_EPISODE_SECONDS;
+  while (over > 0) {
+    const room = seconds.map((value, i) => (value > MIN_SHOT_SECONDS ? value - words[i] : -Infinity));
+    const most = Math.max(...room);
+    if (most === -Infinity) break;
+    const cut = Math.min(1, over);
+    const index = room.indexOf(most);
+    seconds[index] = Math.max(MIN_SHOT_SECONDS, seconds[index] - cut);
+    over = seconds.reduce((sum, value) => sum + value, 0) - MAX_EPISODE_SECONDS;
+  }
+  return { ...plan, shots: plan.shots.map((shot, i) => ({ ...shot, seconds: seconds[i] })) };
+}
+
 /** Things code can catch before the story editor reads the plan. */
 export function storyProblems(plan: EpisodePlan): string[] {
   const problems: string[] = [];
   const seconds = planSeconds(plan);
-  if (seconds < 60 || seconds > 90) {
-    problems.push(`The episode is ${seconds} seconds. It should be 60 to 90, unless the user asked otherwise.`);
+  if (seconds < 60 || seconds > MAX_EPISODE_SECONDS) {
+    problems.push(`The episode is ${seconds} seconds. It must be 60 to 90. If it is longer, cut or shorten shots.`);
   }
   if (plan.shots[0].beat !== "hook") problems.push("Shot 1 is not marked as the opening (hook).");
   if (plan.shots.at(-1)!.beat !== "cliffhanger") problems.push("The last shot is not marked as the ending (cliffhanger).");

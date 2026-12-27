@@ -20,7 +20,7 @@ const SOURCE = `Stay true to the source
 - It is the user's story: same premise, main characters, names, relationships, setting, culture, genre, tone and message. Keep every event they care about, and give it a cause.
 - If something in the source cannot make sense, keep what the user wanted to feel there and change as little as possible to make it believable.
 - When a full screenplay is given, it is the source. Follow its story in order through to its ending, about one episode per 2 or 3 pages, 40 at most.
-- Otherwise plan 6 to 10 episodes of 60 to 90 seconds, unless the user asks for another number. Each has 1 or 2 places and at most 4 people.
+- Otherwise plan 6 to 10 episodes, unless the user asks for another number. Every episode is 60 to 90 seconds and never longer, so plan only what fits. Each has 1 or 2 places and at most 4 people.
 - When the show already has episodes, they have happened. List them first exactly as they were, then continue from them. Turn what did not make sense in them into something that does, without pretending it never happened.
 - Characters are adults unless the source says otherwise. Give people short distinct first names.`;
 

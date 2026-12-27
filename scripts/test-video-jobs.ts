@@ -41,6 +41,7 @@ import { estimateVideoCredits } from "@/lib/credits/pricing";
 import { chargedUsd, creditsToUsd, ledgerSpendUsd, limitProblem } from "@/lib/credits/spend-math";
 import {
   applyReview,
+  fitEpisode,
   cheesyLines,
   finishPrompt,
   joinVoice,
@@ -1649,6 +1650,16 @@ test("the writer and the readers share one strict shape", () => {
     assert.doesNotMatch(system, /undefined|\[object/);
     assert.match(system, /never contradict what is known/);
   }
+});
+
+test("an episode is never longer than 90 seconds", () => {
+  const shot = (seconds: number, prompt: string) => ({ title: "S", beat: "rising", seconds, people: [], place: "Roof", prompt, blocking: "", continues: false });
+  const talk = `Zuri says "${"word ".repeat(40).trim()}"`;
+  const long = { shots: [shot(16, talk), shot(18, "Quiet."), shot(14, "Quiet."), shot(19, "Quiet."), shot(20, "Quiet."), shot(16, "Quiet.")] } as unknown as Parameters<typeof fitEpisode>[0];
+  const fitted = fitEpisode(long).shots.map((item) => item.seconds);
+  assert.equal(fitted.reduce((a, b) => a + b, 0), 90);
+  assert.equal(fitted[0], 16);
+  assert.deepEqual(fitEpisode({ ...long, shots: long.shots.slice(0, 4) }).shots, long.shots.slice(0, 4));
 });
 
 test("lines heard in too many films are caught, and plain ones are left alone", () => {

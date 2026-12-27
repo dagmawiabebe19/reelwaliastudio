@@ -11,7 +11,7 @@ import { createScenesBatch } from "@/lib/db/scenes";
 import { createScreenplay } from "@/lib/db/screenplays";
 import { createSeries, getSeries, slugifyTitle, updateSeries } from "@/lib/db/series";
 import { makeMissingPictures } from "@/lib/episode-plan/pictures";
-import { finishPrompt, joinVoice, newOnes, normalizePlan, splitVoice } from "@/lib/episode-plan/plan";
+import { finishPrompt, joinVoice, MAX_EPISODE_SECONDS, newOnes, normalizePlan, planSeconds, splitVoice } from "@/lib/episode-plan/plan";
 import { toBible } from "@/lib/episode-plan/series";
 import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
 import { storeScript } from "@/lib/episode-plan/saved-script";
@@ -159,6 +159,9 @@ export async function approvePlanAction(input: {
     };
     // Checked before anything is saved.
     const plan = normalizePlan(input.plan, known);
+    if (planSeconds(plan) > MAX_EPISODE_SECONDS) {
+      return { error: `This episode is ${planSeconds(plan)} seconds. The limit is ${MAX_EPISODE_SECONDS}. Shorten a shot and try again.` };
+    }
     const showTitle = String(input.showTitle ?? "").trim().slice(0, 120);
     // The show's look is set by its first episode and reused after that.
     const savedBible = toBible(series?.bible);

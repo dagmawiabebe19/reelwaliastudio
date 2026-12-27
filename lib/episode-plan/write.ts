@@ -15,6 +15,7 @@ import { getSeries } from "@/lib/db/series";
 import { getSeriesMemoryMarkdown } from "@/lib/db/series-memory";
 import {
   applyReview,
+  fitEpisode,
   normalizePlan,
   parsePlanJson,
   PLAN_SCHEMA,
@@ -73,7 +74,7 @@ Shape of an episode
 - Turn: exactly one real change, near three quarters through, with seconds of silence after it to feel it. It may be as small as someone deciding not to answer.
 - "cliffhanger" is the name used here for the last shot. It does not have to be a shock. End on the image, look or plain line that grows out of a choice someone just made and makes us need the next part. The very last episode answers the film's question.
 - hook and cliffhanger in "adaptation": one plain sentence each.
-- Total length 60 to 90 seconds, unless the user asks for another length. Use 4 to 8 shots of 10 to 20 seconds. Never many tiny clips.
+- Total length 60 to 90 seconds. Aim for about 80. Add up the seconds before you answer. Never longer than 90: if the story needs more room, cut an event or leave it for the next episode. Use 4 to 8 shots of 10 to 20 seconds. Never many tiny clips.
 - Keep to 1 or 2 places and at most 4 people. Keep shots in the same place next to each other.
 - About 2 spoken words per second at most, and at least one shot with almost none.
 
@@ -129,6 +130,7 @@ Check, in this order
 Answer with one JSON object and nothing else:
 {"fixes": [string], "adaptation": {"hook": string, "cliffhanger": string},
  "shots": [{"number": number, "title": string, "beat": "hook"|"rising"|"turn"|"cliffhanger", "seconds": number, "people": [string], "place": string, "prompt": string, "blocking": string, "continues": boolean}]}
+- The whole episode, with your changes, is never longer than 90 seconds. Add it up. When one shot gets longer, make another shorter or cut something from it.
 - shots: only the ones you rewrote, complete, numbered as in the plan. Use only people and places already in the plan. Seconds 5 to 20. Prompts under 1500 characters.
 - fixes: one short plain sentence per change, for someone who is not a filmmaker.
 - Leave every other text and list in the answer empty. Never repeat the plan.
@@ -441,5 +443,6 @@ export async function reviewEpisodePlan(input: {
       .join("\n\n"),
   });
   if (!answer) throw new Error("The story check did not finish.");
-  return { ...applyReview(plan, parsePlanJson(answer), known), usd };
+  const checked = applyReview(plan, parsePlanJson(answer), known);
+  return { ...checked, plan: fitEpisode(checked.plan), usd };
 }

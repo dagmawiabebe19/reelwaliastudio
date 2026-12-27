@@ -28,7 +28,7 @@ The model is our own show, [The Age of Princes](https://www.reelwalia.com/series
 | A boy asks simple questions about land, war and family | Viewers learn the history because he needs to |
 | An idea taught to the boy in Episode 1 comes back in Episode 2 | Plant it plainly, return to it, do not point at it |
 | An easy promise in Episode 1 is broken by the end | An ordinary moment makes the loss hurt |
-| The free episodes run about 3 to 4 minutes | Quiet needs time |
+| The free episodes run about 3 to 4 minutes | Quiet needs time. Our episodes stop at 90 seconds, so we use fewer events, not faster ones. |
 
 Three series sit beside it:
 
