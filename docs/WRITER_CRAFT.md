@@ -2,7 +2,7 @@
 
 What ReelWalia Writer has been taught, and where each lesson comes from.
 
-These lessons come from writers' interviews, talks and essays, two classic plays, and studies of AI writing. No full Hollywood screenplays were read or copied. The examples are our own. The exact words the AI is given are in `lib/writer/craft.ts`, so change them there too when a lesson changes.
+These lessons come from pilot and film scripts, writers' interviews, talks and essays, two classic plays, and studies of AI writing. We take methods, never plots or lines. The examples are our own. The exact words the AI is given are in `lib/writer/craft.ts`, so change them there too when a lesson changes.
 
 ## The standard
 
@@ -11,7 +11,7 @@ A great film, told in short parts. Not a vertical drama. This is Dag's direction
 - **Clear:** someone watching once always knows who these people are, what they want and why this is happening now.
 - **Artful:** the story is told in pictures, returning images, light and silence.
 - **Human dialogue:** no slogans, speeches, cartoon threats or trailer lines. The studio also flags common cheesy lines by itself.
-- **Quiet endings are welcome:** an episode ends on a moment that lands, not on a forced shock.
+- **Quiet endings need a clear danger:** an episode may end softly, but viewers must know exactly what is now at risk.
 
 The editor, the composer and the final check follow the same standard.
 
@@ -21,7 +21,7 @@ The model is our own show, [The Age of Princes](https://www.reelwalia.com/series
 
 | What it does | What the writer learns |
 |---|---|
-| The first captioned line of Episode 1 comes at 1:14 | Pictures go first. Words wait until someone needs something. |
+| The first captioned line of Episode 1 comes at 1:14 | Words can wait until someone needs something. In 90 seconds, that need must come early. |
 | Episode 1 opens on a wounded young man, gives one sentence of history on screen, then follows a father and son walking | Danger first, then the person, then the world |
 | Episodes 1 to 3 have fewer than 90 spoken words each | Say less |
 | Almost every line is a few words long | Short questions, shorter answers, air between them |
@@ -40,14 +40,58 @@ Three series sit beside it:
 
 We take the qualities, never the plots, people or lines.
 
+## What 17 pilots, films and shorts do
+
+Read in December 2026. The summaries were made by AI from the text at each link, so check a script before quoting it. Nothing was watched, so acting, editing and exact screen time are not judged. "Opening" means the first page or two, not a measured 90 seconds.
+
+| Title and what was read | Opening | How we learn people, and how scenes turn | Secrets | Ending | Method we take |
+|---|---|---|---|---|---|
+| [Breaking Bad](https://kinodramaturg.ru/wp-content/uploads/2014/09/Breaking-Bad-pilot-script.pdf), full script | A masked man in underwear drives a wrecked lab | Parents let their son struggle, so we see respect. A father walks off, then comes back changed | Shows the crisis, then goes back a month | A changed man at home | Start inside pressure and explain later |
+| [Atlanta](https://thescriptlab.com/wp-content/uploads/scripts/FX-Atlanta-1x01-Pilot.pdf), full script | A student will not answer a serious question | Teasing in bed turns to rent and a daughter | What happened at school stays open | An arrest, then the rent again | Tie the big trouble to the small bill |
+| [Fleabag](https://script-pdf.s3-us-west-2.amazonaws.com/fleabag-101-pilot-tv-script-pdf.pdf), full script | She waits at a door and tells us the act she will put on | A joke in the wrong place ends a flirtation | A friend's death waits until the end | Silence after the truth | Let the performance slip once |
+| [The Bear](https://archive.org/stream/the-bear-1x-01-pilot/The_Bear_1x01_-_Pilot_djvu.txt), full script with scanning errors | A caged animal, then a kitchen | An ignored plan becomes an outburst | Grief comes out through other people's questions | A small act we cannot explain yet | Pressure comes from work, not villains |
+| [Succession](https://scrapsfromtheloft.com/tv-series/succession-s01e01-celebration-transcript/), transcript | A powerful man is lost in the dark | A charm offensive ends in humiliation | The family learns the change together | A health crisis | Show the weakness before the power |
+| [The Wire](https://genius.com/The-wire-tv-show-the-target-annotated), transcript | A detective asks why a thief was always let back in | A witness changes her answer | A hint first, the reason later | The cost lands on a witness | A small story carries the big idea |
+| [The Sopranos](https://bluecatscreenplay.com/wp-content/uploads/2024/02/The-Sopranos-Script.pdf), first 3 pages only | A guarded man in a doctor's waiting room | Ducks in a pool delight him | He is vague about his work | Not read | Show the soft spot that does not fit |
+| [Mad Men](https://seai.web.uniroma1.it/sites/default/files/2015-2016%20Mad%20Men%20-%20Pilot%20original%20screenplay.pdf), excerpts | A man asks a busboy about his cigarettes | We see his job before we are told it | He has nothing, then finds it in the room | Not judged | Show skill by watching it work |
+| [Westworld](https://ew.com/recap/westworld-series-premiere/), recap only | A daily routine that ends in violence | Recognising someone reveals what he is | One wrong object in a perfect world | One small act breaks the routine | Set a pattern, then break it once |
+| [Parasite](https://deadline.com/wp-content/uploads/2020/01/parasite-script.pdf), full script | A family hunts for free Wi-Fi | One need shows money, home and family at once | Everyone hides something, and one word exposes it | A hope we know is out of reach | A small need can show a whole life |
+| [Moonlight](https://www.sellingyourscreenplay.com/wp-content/uploads/screenplay/scripts/-Moonlight.pdf), many scenes missing | A boy is chased into an empty building | A rescuer is asked what he has done | A name comes late, when trust does | The child looks back at us | Turn the question on the good person |
+| [Get Out](https://bluecatscreenplay.com/wp-content/uploads/2024/03/Get-Out-Script.pdf), full script that differs from the film | A jogger passes a perfect family | A kind offer becomes control | Slightly wrong manners add up | Bleaker than the film | One detail that does not fit, then more |
+| [Manchester by the Sea](https://www.sellingyourscreenplay.com/wp-content/uploads/screenplay/scripts/Manchester-by-the-Sea.pdf), full script | A happy boat, then a lonely janitor | A plumbing job becomes a fight | The past arrives when he must decide | Two people fishing, not healed | Show the before, and let the gap ask why |
+| [Eternal Sunshine](https://imsdb.com/scripts/Eternal-Sunshine-of-the-Spotless-Mind.html), early draft that differs from the film | An unexplained manuscript | A day out turns into an old argument | Odd objects before the explanation | The loop may repeat | Let viewers feel a loss before its rule |
+| [The Neighbors' Window](https://api.pageplace.de/preview/DT0400.9798765101834_A49783366/preview-9798765101834_A49783366.pdf), chapter and part of the script | A couple watches the neighbours | A hand on a belly shows envy | The watched were also watching | We see them from the other side | Reverse who is looking |
+| [The Long Goodbye](https://cometothepedlar.home.blog/2022/05/11/film-the-long-goodbye-dir-aneil-karia/), write-ups only | A warm, crowded home | A father dances with his son | Danger is on TV first | He speaks to us | Warmth first, so the danger hurts |
+| [Thunder Road](https://screenanarchy.com/2016/07/interview-jim-cummings-takes-hold-on-thunder-road.html), interview only | Not in the source | One funeral speech moves from funny to grief | A silent look holds the meaning | He returns to his role | One scene can hold a whole film |
+
+**Not available to us:** full scripts of Westworld, Past Lives, The Long Goodbye and Thunder Road, and the full Sopranos and Mad Men pilots.
+
+What their writers say:
+
+- Breaking Bad's Vince Gilligan says planning the story together [is the hard part](https://johnaugust.com/2023/scriptnotes-episode-598-the-one-with-vince-gilligan-transcript), and that big events must come from what the hero did.
+- Donald Glover builds each Atlanta episode around the moment that [tells you why you are there](https://www.newyorker.com/magazine/2018/03/05/donald-glover-cant-save-you).
+- Bong Joon Ho [teaches viewers the house first](https://www.bafta.org/media-centre/press-releases/screenwriters-lecture-series-2019-bong-joon-ho), before the plot depends on it.
+- Phoebe Waller-Bridge builds people from [what they show and what they live inside](https://www.npr.org/transcripts/722776834).
+- Kenneth Lonergan's first draft in time order felt flat, so he [started again from the scenes he liked](https://www.wlrn.org/2016-11-30/manchester-by-the-sea-director-probes-the-drama-and-humor-of-grief).
+
 ## How it writes
 
-1. **The story.** Who the people are, what happened before, how their world works, the ending, then each episode in order. No script yet.
-2. **Three readers.** One checks the logic, one checks that people act real, and one is a stranger on a phone. The story is then rewritten.
-3. **The script.** One episode, written from the story and from what was really said in earlier episodes.
-4. **The read-through.** The same three readers go through the script line by line.
+1. **Four ways to tell it.** Before a season or an episode, the writer makes four different versions of the key choices. A separate reader sees them unlabelled, in random order, and picks one.
+2. **The draft.** The writer writes the one that was picked.
+3. **The test.** A first-time viewer gets only what can be seen and heard, with names hidden until someone says them. An actor gets only the spoken lines. Then an editor compares what the viewer understood with what was meant.
+4. **The rewrite.** The testers say what broke and never how to fix it. The writer rewrites, and it is tested again, at most twice. The better version is kept.
+   A season story gets one critic and one rewrite, which answers the six worst problems.
+5. **What is still weak** is shown on the page. Passing means an AI viewer could follow it, not that people will like it.
+6. **After filming.** Story problems found in the finished video go back to the writer for the next episode.
 
-Working in steps is deliberate. Writers found step-by-step AI scripts [more coherent](https://arxiv.org/html/2209.14958), and detailed outlines made long AI stories [more coherent](https://aclanthology.org/2023.acl-long.190/) in tests. The limit is just as real: AI stories pass [far fewer creativity tests](https://dl.acm.org/doi/abs/10.1145/3613904.3642731) than professional ones, and AI is a poor judge of its own work. A person still has to decide what is good.
+Why it works this way:
+
+- Pixar's story group asks whether an idea is [visible on screen or only in its maker's head](https://pixarpost.com/2014/03/the-pixar-braintrust-excerpt-from-ed.html).
+- AI judges can [favour writing like their own](https://arxiv.org/html/2410.21819), so the testers use a different model. Both models come from the same company, so this helps but does not remove the problem.
+- In one study that bias [disappeared when the judge did not know who wrote what](https://arxiv.org/abs/2608.18091v3).
+- The best story judge in one test agreed with people [only 66.3% of the time](https://arxiv.org/abs/2605.04831). A person still decides what is good.
+
+What was removed: the long house-style list, the three readers inside the writer's own call, and "most lines under eight words". We think they pushed scripts toward short, puzzling lines. That is our reading, not a measured result.
 
 ## Story
 
@@ -79,7 +123,7 @@ Working in steps is deliberate. Writers found step-by-step AI scripts [more cohe
 | Truth trips out, it is not announced | [Adolescence](https://deadline.com/2025/05/read-adolescence-episode-3-script-1236399790/) | No confessions by speech |
 | Leave the last moment alone | [Anora](https://mashable.com/article/anora-ending-explained-sean-baker) | Silence after the turn |
 | Small lines make a life feel real | [Manchester by the Sea](https://thatshelf.com/manchester-by-the-sea-kenneth-lonergan-interview/) | Details of work and family, not speeches |
-| What happened just before this? | [Andor](https://www.vulture.com/article/andor-tony-gilroy-finale-interview.html) | The actor reader asks it of every moment |
+| What happened just before this? | [Andor](https://www.vulture.com/article/andor-tony-gilroy-finale-interview.html) | The editor checks what causes each moment |
 | Make people care, and let them add two plus two | [Andrew Stanton](https://www.ted.com/talks/andrew_stanton_the_clues_to_a_great_story) | Viewers work it out; nobody explains |
 | One turn in each short episode | [Vertical drama guide](https://www.violamusaraj.com/post/vertical-drama-episode-structure-what-needs-to-happen-in-two-minutes) | One turn, few scenes, time for the reaction |
 

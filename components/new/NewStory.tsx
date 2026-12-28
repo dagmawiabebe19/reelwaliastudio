@@ -4,7 +4,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Trash2 } from "lucide-react";
-import { approvePlanAction, checkStoryAction, reviewPlanAction, writePlanAction, writeStoryAction } from "@/app/(app)/new/actions";
+import {
+  approvePlanAction,
+  checkStoryAction,
+  chooseApproachAction,
+  readStoryAction,
+  rewritePlanAction,
+  testPlanAction,
+  writePlanAction,
+  writeStoryAction,
+} from "@/app/(app)/new/actions";
 import { Button } from "@/components/ui/Button";
 import { ICON_SM, ICON_STROKE } from "@/components/ui/icon";
 import { usePrice } from "@/components/credits/PriceProvider";
@@ -28,6 +37,7 @@ import {
 import { writingPrice } from "@/lib/episode-plan/screenplay";
 import { MAX_SYNOPSIS, type SeriesBible } from "@/lib/episode-plan/series";
 import { canWrite, StoryFields } from "@/components/new/StoryFields";
+import { isBetter, MAX_REWRITES, openProblems, passes, type ScriptTest } from "@/lib/writer/screen";
 import { SeasonStoryView } from "@/components/writer/SeasonStoryView";
 
 export type StoryShow = {
@@ -41,7 +51,7 @@ export type StoryShow = {
   scriptChars: number;
 };
 
-type Step = "story" | "readers" | "writing" | "checking";
+type Step = "story" | "readers" | "choosing" | "writing" | "testing" | "rewriting";
 const field = "studio-input";
 const BEAT_LABELS: Record<Beat, string> = {
   hook: "Opening",
@@ -90,28 +100,54 @@ export function NewStory({
 
   const known = { people: show?.people ?? [], places: show?.places ?? [] };
   const { plan } = draft;
-  const film = show?.film ?? draft.film;
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const changePlan = (patch: Partial<EpisodePlan>) =>
     setDraft((current) => ({ ...current, plan: current.plan && { ...current.plan, ...patch } }));
   const replace = <T,>(items: T[], index: number, patch: Partial<T>) =>
     items.map((item, i) => (i === index ? { ...item, ...patch } : item));
 
-  /** The story editor's pass. The plan is kept even if this fails. */
+  const requestFor = (from: Draft) => ({
+    seriesId: showId,
+    film: show?.film ?? from.film,
+    anime: from.anime,
+    source: from.source,
+    title: from.showTitle.trim(),
+    script: from.script?.text ?? "",
+    story: from.story,
+  });
+
+  /** Tested on a stranger, rewritten, tested again. The better version is always the one kept, and it is kept even if a step fails. */
   async function check(from: Draft, current: EpisodePlan) {
-    setBusy("checking");
+    const request = requestFor(from);
+    const failed = (result: object, fallback: string) =>
+      setError("error" in result && typeof result.error === "string" ? result.error : fallback);
     try {
-      const result = await reviewPlanAction({
-        seriesId: showId,
-        film,
-        anime: from.anime,
-        source: from.source,
-        script: from.script?.text ?? "",
-        story: from.story,
-        plan: current,
-      });
-      if ("plan" in result && result.plan) change({ plan: result.plan, fixes: result.fixes });
-      else setError(("error" in result && result.error) || "The story check could not run.");
+      setBusy("testing");
+      const first = await testPlanAction({ ...request, plan: current });
+      if (!("test" in first)) {
+        failed(first, "The story check could not run.");
+        setBusy(null);
+        return;
+      }
+      let best = { plan: current, test: first.test, fixes: [] as string[] };
+      change({ test: best.test, fixes: [] });
+      for (let round = 0; round < MAX_REWRITES && !passes(best.test); round += 1) {
+        setBusy("rewriting");
+        const rewritten = await rewritePlanAction({ ...request, approach: from.approach, plan: best.plan, test: best.test });
+        if (!("plan" in rewritten)) {
+          failed(rewritten, "The rewrite did not finish. Your script is saved.");
+          break;
+        }
+        setBusy("testing");
+        const again = await testPlanAction({ ...request, plan: rewritten.plan });
+        if (!("test" in again)) {
+          failed(again, "The rewrite could not be tested, so the earlier script was kept.");
+          break;
+        }
+        if (!isBetter(again.test, best.test)) break;
+        best = { plan: rewritten.plan, test: again.test, fixes: [...best.fixes, ...rewritten.fixes] };
+        change(best);
+      }
     } catch {
       setError("The connection dropped during the story check. Your script is saved.");
     }
@@ -120,16 +156,14 @@ export function NewStory({
 
   /** The season story comes first, once per show. It is kept as soon as it exists, because it was paid for. */
   async function writeStory(from: Draft): Promise<Draft | null> {
-    const request = {
-      seriesId: showId,
-      film: show?.film ?? from.film,
-      anime: from.anime,
-      source: from.source,
-      title: from.showTitle.trim(),
-      script: from.script?.text ?? "",
-    };
+    const request = requestFor(from);
     setBusy("story");
-    const written = await writeStoryAction(request);
+    const chosen = await chooseApproachAction({ ...request, for: "season" });
+    if (!("approach" in chosen)) {
+      setError(chosen.error || "The story could not be written.");
+      return null;
+    }
+    const written = await writeStoryAction({ ...request, approach: chosen.approach });
     if (!("story" in written) || !written.story) {
       setError(("error" in written && written.error) || "The story could not be written.");
       return null;
@@ -138,17 +172,26 @@ export function NewStory({
     change({ story: next.story, readerNotes: null });
     setBusy("readers");
     // A failed check still leaves a story to write from.
-    const checked = await checkStoryAction({ ...request, story: next.story, notes: "" }).catch(() => null);
-    if (checked && "story" in checked && checked.story) {
-      next = { ...next, story: checked.story, readerNotes: checked.notes };
-      change({ story: next.story, readerNotes: next.readerNotes });
+    const read = await readStoryAction({ ...request, story: next.story }).catch(() => null);
+    if (read && "problems" in read) {
+      const checked = read.problems.length
+        ? await checkStoryAction({ ...request, story: next.story, notes: "", problems: read.problems }).catch(() => null)
+        : { story: next.story, notes: [] };
+      if (checked && "story" in checked && checked.story) {
+        next = { ...next, story: checked.story, readerNotes: checked.notes };
+        change({ story: next.story, readerNotes: next.readerNotes });
+      } else {
+        // The problems are still there, so say so instead of hiding them.
+        next = { ...next, readerNotes: read.problems.map((problem) => ({ reader: "logic" as const, problem, fix: "Not fixed yet." })) };
+        change({ readerNotes: next.readerNotes });
+      }
     }
     return next;
   }
 
   async function write(start: Draft) {
     let from = start;
-    setBusy("writing");
+    setBusy("choosing");
     setError(null);
     try {
       if (!from.story && !show?.bible.story) {
@@ -158,27 +201,29 @@ export function NewStory({
           return;
         }
         from = next;
-        setBusy("writing");
+        setBusy("choosing");
       }
-      const result = await writePlanAction({
-        seriesId: showId,
-        film: show?.film ?? from.film,
-        anime: from.anime,
-        source: from.source,
-        title: from.showTitle.trim(),
-        script: from.script?.text ?? "",
-        story: from.story,
-      });
+      const chosen = await chooseApproachAction({ ...requestFor(from), for: "episode" });
+      if (!("approach" in chosen)) {
+        setError(chosen.error || "The script could not be written.");
+        setBusy(null);
+        return;
+      }
+      from = { ...from, approach: chosen.approach };
+      setBusy("writing");
+      const result = await writePlanAction({ ...requestFor(from), approach: chosen.approach });
       if ("plan" in result && result.plan) {
         change({
+          approach: chosen.approach,
           plan: result.plan,
+          test: null,
           fixes: null,
           showTitle: from.showTitle.trim() || result.plan.showTitle || result.plan.title,
         });
         await check(from, result.plan);
         return;
       }
-      setError(("error" in result && result.error) || "The story could not be written.");
+      setError(("error" in result && result.error) || "The script could not be written.");
     } catch {
       setError("The connection dropped. Try again.");
     }
@@ -332,6 +377,7 @@ export function NewStory({
 
       <StorySummary
         plan={plan}
+        test={draft.test}
         fixes={draft.fixes}
         onCheck={() => {
           setError(null);
@@ -505,7 +551,7 @@ export function NewStory({
             disabled={Boolean(busy)}
             onClick={() => {
               if (window.confirm("Go back and write it again? This script will be lost.")) {
-                change({ plan: null, fixes: null });
+                change({ plan: null, test: null, fixes: null });
               }
             }}
           >
@@ -525,17 +571,19 @@ function Writing({ step, withStory }: { step: Step; withStory: boolean }) {
     ...(withStory
       ? ([
           { key: "story", label: "Working out the people, the ending and how each episode leads to the next" },
-          { key: "readers", label: "Three readers are looking for anything that doesn't make sense" },
+          { key: "readers", label: "A separate reader is looking for anything that doesn't make sense" },
         ] as const)
       : []),
+    { key: "choosing", label: "Trying four ways to tell this episode and picking one" },
     { key: "writing", label: "Writing the script" },
-    { key: "checking", label: "Reading every line aloud and fixing what sounds false" },
+    { key: "testing", label: "Testing it on a first-time viewer and reading every line aloud" },
+    { key: "rewriting", label: "Rewriting what they didn't follow, then testing again" },
   ];
   const now = steps.findIndex((item) => item.key === step);
   return (
     <div className="mx-auto max-w-xl py-16" role="status">
       <h1 className="font-display text-3xl tracking-tight text-foreground">Building your story</h1>
-      <p className="mt-1 text-sm text-muted">{withStory ? "Up to ten minutes" : "Up to five minutes"}. Keep this page open.</p>
+      <p className="mt-1 text-sm text-muted">{withStory ? "Up to 25 minutes" : "Up to 15 minutes"}. Keep this page open.</p>
       <ol className="mt-6 space-y-3 text-sm">
         {steps.map((item, index) => {
           const active = item.key === step;
@@ -560,10 +608,12 @@ function Writing({ step, withStory }: { step: Step; withStory: boolean }) {
 
 function StorySummary({
   plan,
+  test,
   fixes,
   onCheck,
 }: {
   plan: EpisodePlan;
+  test: ScriptTest | null;
   fixes: string[] | null;
   onCheck: () => void;
 }) {
@@ -572,8 +622,9 @@ function StorySummary({
   const lists = [
     { title: "Kept from your idea", items: kept },
     { title: "Changed to make it stronger", items: changed },
-    { title: "Fixed by the story editor", items: fixes ?? [] },
+    { title: "Rewritten after the test", items: fixes ?? [] },
   ].filter((list) => list.items.length);
+  const open = test ? openProblems(test) : [];
   return (
     <section className="rounded-lg border border-border bg-surface p-4 text-sm">
       <dl className="space-y-2">
@@ -609,13 +660,29 @@ function StorySummary({
           </div>
         </details>
       ) : null}
+      {test ? (
+        <div className="mt-3 border-t border-border pt-3">
+          <p className="font-medium text-foreground">
+            {open.length ? "Still weak after the test" : "The AI viewer could follow it"}
+          </p>
+          {open.length ? (
+            <ul className="list-disc pl-5 text-muted">
+              {open.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted">That is a check, not proof that people will like it. Read it yourself before you approve.</p>
+          )}
+        </div>
+      ) : null}
       {fixes === null ? (
         <p className="mt-3 text-muted">
           The story check hasn&apos;t run.{" "}
           <button type="button" className="focus-ring rounded text-foreground underline" onClick={onCheck}>
             Run it
           </button>{" "}
-          {unit === "usd" ? "(usually 10 to 25 cents)" : "(usually 2 to 4 credits)"}
+          {writingPrice(0, unit, "test").split(". ")[0].replace("Writing usually", "Usually")}.
         </p>
       ) : null}
     </section>

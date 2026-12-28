@@ -1,5 +1,6 @@
 import type { EpisodePlan } from "@/lib/episode-plan/plan";
 import type { Script } from "@/lib/episode-plan/screenplay";
+import type { ScriptTest } from "@/lib/writer/screen";
 import type { ReaderNote, SeasonStory } from "@/lib/writer/story";
 
 /** Work in progress, kept in this browser tab. Plans cost money, so they survive a refresh. */
@@ -12,14 +13,18 @@ export type Draft = {
   script: Script | null;
   /** The season story the script is written from. Null until ReelWalia Writer has written one. */
   story: SeasonStory | null;
-  /** What the three readers fixed. Null when they have not read it. */
+  /** What was fixed after a separate reader read the season. Null when nobody has read it. */
   readerNotes: ReaderNote[] | null;
+  /** The way of telling the episode that was picked. */
+  approach: string;
   plan: EpisodePlan | null;
-  /** What the story editor changed. Null when the check hasn't run. */
+  /** The last test of this script. */
+  test: ScriptTest | null;
+  /** What the rewrites changed. Null when the check hasn't run. */
   fixes: string[] | null;
 };
 
-export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, anime: false, source: "", script: null, story: null, readerNotes: null, plan: null, fixes: null };
+export const EMPTY_DRAFT: Draft = { showTitle: "", film: false, anime: false, source: "", script: null, story: null, readerNotes: null, approach: "", plan: null, test: null, fixes: null };
 /** Set by Home so the next page starts writing. Removed before it starts, so it runs once. */
 const START_KEY = "reelwalia-start-writing";
 export const draftKey = (showId: string | null) =>

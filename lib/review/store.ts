@@ -86,6 +86,24 @@ export async function listNotes(episodeId: string): Promise<ReviewNote[]> {
   return ((data ?? []) as ReviewNote[]).map(fromDb);
 }
 
+/** Story problems found by watching the finished films, unless the director called them false. Never stops the writer. */
+export async function missedOnScreen(episodeIds: string[]): Promise<string[]> {
+  if (!episodeIds.length) return [];
+  const { data, error } = await createAdminClient()
+    .from("review_notes")
+    .select("body")
+    .in("episode_id", episodeIds)
+    .eq("topic", "story")
+    .in("status", ["open", "redoing"])
+    .order("created_at", { ascending: false })
+    .limit(8);
+  if (error) {
+    console.error("[writer] film notes could not be read", error.message);
+    return [];
+  }
+  return (data ?? []).map((row) => String(row.body).slice(0, 300));
+}
+
 export async function addNotes(input: {
   episodeId: string;
   exportId: string;

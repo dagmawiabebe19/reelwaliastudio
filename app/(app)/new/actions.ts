@@ -15,13 +15,15 @@ import { finishPrompt, joinVoice, MAX_EPISODE_SECONDS, newOnes, normalizePlan, p
 import { toBible } from "@/lib/episode-plan/series";
 import { MAX_SCREENPLAY_CHARS, MAX_SOURCE_CHARS } from "@/lib/episode-plan/screenplay";
 import { storeScript } from "@/lib/episode-plan/saved-script";
-import { checkSeasonStory, reviewEpisodePlan, writeEpisodePlan, writeSeasonStory } from "@/lib/episode-plan/write";
+import { checkSeasonStory, rewriteEpisodePlan, writeEpisodePlan, writeSeasonStory } from "@/lib/episode-plan/write";
 import { assertSeriesBuilderReady } from "@/lib/film/store";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { runScreenplayParse } from "@/lib/screenplay/parse-job";
 import { resolveActLabelForEpisode } from "@/lib/storyboard/episode-buckets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseUuid } from "@/lib/validation/uuid";
+import { chooseApproach, readSeason, testEpisodePlan } from "@/lib/writer/room";
+import { toScriptTest } from "@/lib/writer/screen";
 import { storyOutline, toStory } from "@/lib/writer/story";
 
 type WriteInput = {
@@ -66,65 +68,78 @@ async function readRequest(input: WriteInput, job: string) {
   };
 }
 
-/** ReelWalia Writer, step 1: the season's story. */
-export async function writeStoryAction(input: WriteInput) {
+/** Before the season or an episode is written: four ways to tell it, one picked by someone who did not write them. */
+export async function chooseApproachAction(input: WriteInput & { story: unknown; for: "season" | "episode" }) {
   try {
-    return await writeSeasonStory(await readRequest(input, "season-story"));
+    const job = input.for === "season" ? "season" : "episode";
+    const request = await readRequest(input, `${job}-approach`);
+    return await chooseApproach({ ...request, story: input.story, for: job });
+  } catch (error) {
+    return formatActionError(error, "The first ideas could not be written.");
+  }
+}
+
+const approachText = (value: unknown) => String(value ?? "").slice(0, 6000);
+
+/** ReelWalia Writer: the season's story. */
+export async function writeStoryAction(input: WriteInput & { approach: string }) {
+  try {
+    const request = await readRequest(input, "season-story");
+    return await writeSeasonStory({ ...request, approach: approachText(input.approach) });
   } catch (error) {
     return formatActionError(error, "The story could not be written.");
   }
 }
 
-/** Step 2: three readers find what does not make sense, and it is rewritten. Also does the user's own notes. */
-export async function checkStoryAction(input: WriteInput & { story: unknown; notes: string }) {
+/** A reader who did not write the season says what does not make sense. Nothing is changed yet. */
+export async function readStoryAction(input: WriteInput & { story: unknown }) {
   try {
-    const request = await readRequest(input, "season-check");
-    return await checkSeasonStory({ ...request, story: input.story, notes: String(input.notes ?? "").trim() });
+    const request = await readRequest(input, "season-critic");
+    return await readSeason({ ...request, story: input.story });
   } catch (error) {
     return formatActionError(error, "The story check could not run.");
   }
 }
 
-export async function writePlanAction(input: WriteInput & { story: unknown }) {
+/** The writer answers those problems, or the user's own notes. */
+export async function checkStoryAction(input: WriteInput & { story: unknown; notes: string; problems: string[] }) {
+  try {
+    const request = await readRequest(input, "season-check");
+    const problems = (Array.isArray(input.problems) ? input.problems : []).map((item) => String(item).slice(0, 400)).slice(0, 6);
+    return await checkSeasonStory({ ...request, story: input.story, notes: String(input.notes ?? "").trim(), problems });
+  } catch (error) {
+    return formatActionError(error, "The story check could not run.");
+  }
+}
+
+export async function writePlanAction(input: WriteInput & { story: unknown; approach: string }) {
   try {
     const request = await readRequest(input, "episode-plan");
-    return await writeEpisodePlan({ ...request, story: input.story });
+    return await writeEpisodePlan({ ...request, story: input.story, approach: approachText(input.approach) });
   } catch (error) {
     return formatActionError(error, "The plan could not be written.");
   }
 }
 
-/** The story editor's check. If it fails, the page keeps the plan it already has. */
-export async function reviewPlanAction(input: {
-  seriesId: string | null;
-  film: boolean;
-  anime: boolean;
-  source: string;
-  script: string;
-  story: unknown;
-  plan: unknown;
-}) {
+/** A first-time viewer, a table read and an editor. They change nothing. */
+export async function testPlanAction(input: WriteInput & { story: unknown; plan: unknown }) {
   try {
-    const userId = await getActiveUserId();
-    if (input.seriesId) {
-      parseUuid(input.seriesId, "seriesId");
-      await verifySeriesOwnership(input.seriesId);
-    }
-    if (!checkRateLimit(`episode-review:${userId}`, 5, 60_000).ok) {
-      return { error: "Too many requests. Wait a minute and try again." };
-    }
-    return await reviewEpisodePlan({
-      userId,
-      source: String(input.source ?? "").slice(0, MAX_SOURCE_CHARS),
-      script: String(input.script ?? "").trim().slice(0, MAX_SCREENPLAY_CHARS),
-      seriesId: input.seriesId,
-      film: Boolean(input.film),
-      anime: input.anime === true,
-      story: input.story,
-      plan: input.plan,
-    });
+    const request = await readRequest(input, "episode-test");
+    return await testEpisodePlan({ ...request, story: input.story, plan: input.plan });
   } catch (error) {
     return formatActionError(error, "The story check could not run.");
+  }
+}
+
+/** The writer answers the test. The page keeps whichever version tested better. */
+export async function rewritePlanAction(input: WriteInput & { story: unknown; approach: string; plan: unknown; test: unknown }) {
+  try {
+    const request = await readRequest(input, "episode-rewrite");
+    return await rewriteEpisodePlan({
+      ...request, story: input.story, approach: approachText(input.approach), plan: input.plan, test: toScriptTest(input.test),
+    });
+  } catch (error) {
+    return formatActionError(error, "The rewrite could not run.");
   }
 }
 

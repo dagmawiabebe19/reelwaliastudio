@@ -39,7 +39,7 @@ Answer with one JSON object and nothing else:
 {"notes": [{"at": "m:ss", "topic": "story"|"costume"|"dialogue"|"cast"|"place"|"picture"|"edit", "problem": string, "fix": string, "redo": "shot"|"edit", "sure": boolean}]}
 
 Go through the whole episode once for each of these
-1. story: can a new viewer follow who wants what and why? Does the opening draw them in, does each moment lead to the next, does the end land and make them want the next part? A quiet scene or a quiet ending is not a fault. Note a missing step, a contradiction, a scene that stalls, or an action that does not match the shot text.
+1. story: can a new viewer follow who wants what and why? Does the opening draw them in, does each moment lead to the next, does the end land and make them want the next part? A quiet scene or a quiet ending is not a fault. Then compare the film with the shot texts: name any action the story depends on that a viewer would miss because it is absent, tiny, dark, far away or gone in under a second. Note a missing step, a contradiction, a scene that stalls or plays the same picture for many seconds, or an action that does not match the shot text.
 2. costume: does each person wear what the shot text says, the same from shot to shot unless the story changes it? Do the clothes, hair and jewellery fit the person, the place, the period and the culture?
 3. dialogue: is the right person speaking, facing and looking at the person the line is for? Do they use the right name? Are lines missing, cut off, repeated or given to the wrong person?
 4. cast: does each person match their reference picture and stay the same age, face, hair and build? Is anyone missing or doubled?

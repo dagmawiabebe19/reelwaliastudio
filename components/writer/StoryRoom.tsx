@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { checkStoryAction, writeStoryAction } from "@/app/(app)/new/actions";
+import { checkStoryAction, chooseApproachAction, readStoryAction, writeStoryAction } from "@/app/(app)/new/actions";
 import { usePrice } from "@/components/credits/PriceProvider";
 import type { StoryShow } from "@/components/new/NewStory";
 import { canWrite, StoryFields } from "@/components/new/StoryFields";
@@ -66,9 +66,21 @@ export function StoryRoom({
   async function check(current: unknown, asked: string) {
     setBusy(asked ? "notes" : "readers");
     try {
-      const result = await checkStoryAction({ ...request, story: current, notes: asked });
+      // The user's own notes go straight to the writer.
+      const read = asked ? { problems: [] } : await readStoryAction({ ...request, story: current });
+      if (!("problems" in read)) {
+        setError(read.error || "The story check could not run.");
+        setBusy(null);
+        return;
+      }
+      if (!asked && !read.problems.length) {
+        change({ readerNotes: [] });
+        setBusy(null);
+        return;
+      }
+      const result = await checkStoryAction({ ...request, story: current, notes: asked, problems: read.problems });
       if ("story" in result && result.story) {
-        change({ story: result.story, readerNotes: result.notes, plan: null, fixes: null });
+        change({ story: result.story, readerNotes: result.notes, approach: "", plan: null, test: null, fixes: null });
         setNotes("");
       } else setError(("error" in result && result.error) || "The story check could not run.");
     } catch {
@@ -82,9 +94,15 @@ export function StoryRoom({
     setBusy("story");
     setError(null);
     try {
-      const result = await writeStoryAction(request);
+      const chosen = await chooseApproachAction({ ...request, story: null, for: "season" });
+      if (!("approach" in chosen)) {
+        setError(chosen.error || "The story could not be written.");
+        setBusy(null);
+        return;
+      }
+      const result = await writeStoryAction({ ...request, approach: chosen.approach });
       if ("story" in result && result.story) {
-        change({ story: result.story, readerNotes: null, plan: null, fixes: null });
+        change({ story: result.story, readerNotes: null, approach: "", plan: null, test: null, fixes: null });
         await check(result.story, "");
         return;
       }
@@ -103,8 +121,8 @@ export function StoryRoom({
           <Loader2 className={`${ICON_SM} animate-spin`} aria-hidden />
           {
             {
-              story: "Working out the people, the ending and how each episode leads to the next",
-              readers: "Three readers are looking for anything that doesn't make sense",
+              story: "Trying four ways to build the season, then writing the best one",
+              readers: "A separate reader is looking for anything that doesn't make sense",
               notes: "Rewriting the story with your notes",
             }[busy]
           }
@@ -195,7 +213,7 @@ export function StoryRoom({
 
       {draft.readerNotes === null && !show?.bible.story ? (
         <p className="text-sm text-muted">
-          The three readers haven&apos;t read this yet.{" "}
+          Nobody has checked this story yet.{" "}
           <button
             type="button"
             className="focus-ring rounded text-foreground underline"
@@ -204,7 +222,7 @@ export function StoryRoom({
               void check(story, "");
             }}
           >
-            Ask them
+            Check it
           </button>{" "}
           {checkPrice}.
         </p>
@@ -248,7 +266,7 @@ export function StoryRoom({
             variant="secondary"
             onClick={() => {
               if (window.confirm("Start over? This story will be lost unless its script was approved.")) {
-                setDraft({ ...draft, story: null, readerNotes: null, plan: null, fixes: null });
+                setDraft({ ...draft, story: null, readerNotes: null, approach: "", plan: null, test: null, fixes: null });
               }
             }}
           >

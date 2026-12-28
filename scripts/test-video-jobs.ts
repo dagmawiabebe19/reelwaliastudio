@@ -87,7 +87,8 @@ import {
   blockingOf, continuesShot, HELD_UNTIL, lastFrameArgs, linkStep, writeBlocking,
 } from "@/lib/production/blocking";
 import { mentionsName } from "@/lib/production/name-match";
-import { READERS_SYSTEM, STORY_SYSTEM } from "@/lib/writer/prompts";
+import { APPROACHES_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, READERS_SYSTEM, STORY_SYSTEM, VIEWER_SYSTEM } from "@/lib/writer/prompts";
+import { isBetter, onScreen, openProblems, passes, shuffled, tableRead, toApproaches, toScriptTest } from "@/lib/writer/screen";
 import { pastEpisodes, STORY_SCHEMA, storyGaps, storyOutline, toReaderNotes, toStory } from "@/lib/writer/story";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
 import { findExportProblem, probeMp4 } from "@/lib/media/mp4-probe";
@@ -776,10 +777,10 @@ test("a screenplay is cleaned, and scans and huge files are refused", () => {
   assert.doesNotMatch(script.text, /^\d+\.$/m);
   assert.throws(() => joinPages("scan.pdf", ["", " ", ""]), /scan/);
   assert.throws(() => joinPages("long.pdf", ["word ".repeat(70_000)]), /too long/);
-  assert.match(writingPrice(0), /\$0\.50 to \$1\.30/);
-  assert.match(writingPrice(0, "usd", "story"), /\$0\.25 to \$0\.75/);
+  assert.match(writingPrice(0), /\$1\.20 to \$3\.20/);
+  assert.match(writingPrice(0, "usd", "story"), /\$0\.60 to \$1\.50/);
   // The story and the script each read the screenplay once in full and once from the cache.
-  assert.match(writingPrice(180_000), /\$1\.3\d to \$2\.1\d with this script/);
+  assert.match(writingPrice(180_000), /\$2\.0\d to \$4\.0\d with this script/);
 });
 
 test("a weak clip is made again once, within the approved amount", () => {
@@ -1677,4 +1678,59 @@ test("nothing in the writer asks for the vertical drama style", () => {
     assert.doesNotMatch(readFileSync(file, "utf8"), /microdrama|on a vertical drama|of a vertical drama|hit vertical/i, file);
   }
   for (const system of [STORY_SYSTEM, READERS_SYSTEM]) assert.match(system, /The standard: a great film/);
+});
+
+test("the first-time viewer gets only what is seen and heard", () => {
+  const plan = {
+    showTitle: "The Secret Heir", title: "The Lie", logline: "Hana hides the truth.",
+    adaptation: { hook: "HOOKNOTE", cliffhanger: "ENDNOTE", kept: [], changed: [] },
+    cast: [{ name: "Hana", description: "A tall woman of 30.", wardrobe: "", voice: "VOICENOTE" }, { name: "Ann Lee", description: "", wardrobe: "", voice: "" }],
+    places: [{ name: "The Roof", description: "A flat roof at night." }],
+    shots: [
+      { title: "TITLENOTE", beat: "hook", seconds: 10, people: ["Hana"], place: "The Roof", prompt: 'Hana steps onto The Roof. Hana says "Ann Lee, wait."', blocking: "BLOCKNOTE", continues: false },
+      { title: "Two", beat: "cliffhanger", seconds: 12, people: ["Ann Lee"], place: "The Roof", prompt: "Ann Lee turns away.", blocking: "", continues: true },
+    ],
+  } as unknown as Parameters<typeof onScreen>[0];
+  const seen = onScreen(plan, { "Ann Lee": "A short woman." });
+  assert.doesNotMatch(seen, /NOTE|Secret Heir|The Lie|hides the truth|Hana/);
+  assert.match(seen, /Person B: A short woman\./);
+  assert.match(seen, /Person A steps onto Place 1\. Person A says "Ann Lee, wait\."/);
+  assert.match(seen, /Shot 2, 10 to 22 seconds:\nPerson B turns away\./);
+  assert.equal(tableRead(plan), "Shot 1. Hana: Ann Lee, wait.");
+  const talk = { ...plan, shots: [{ ...plan.shots[0], prompt: `Hana waits. Mum's phone voice says "Eat." Hana, voice low, says to Ann Lee "Go." Close on Hana's eyes. She looks at Ann Lee and says "Now."` }] };
+  assert.equal(tableRead(talk), "Shot 1. Mum: Eat.\nShot 1. Hana: Go.\nShot 1. Hana: Now.");
+});
+
+test("a script passes only when a stranger followed it, and a worse rewrite is thrown away", () => {
+  const made = (understood: object, serious: number) =>
+    toScriptTest({ understood, notes: Array.from({ length: serious }, () => ({ shot: 1, problem: "Lost here.", serious: true })), viewer: {}, lines: [] });
+  const all = { wants: true, matters: true, fears: true };
+  assert.equal(passes(made(all, 0)), true);
+  assert.equal(passes(made(all, 1)), false);
+  assert.equal(passes(made({ ...all, matters: false }, 0)), false);
+  // An unreadable test never counts as a pass.
+  assert.equal(passes(toScriptTest(null)), false);
+  assert.equal(isBetter(made({ ...all, matters: false }, 0), made(all, 2)), false);
+  assert.equal(isBetter(made(all, 3), made(all, 2)), false);
+  assert.equal(isBetter(made(all, 1), made(all, 2)), true);
+  assert.deepEqual(openProblems(made({ ...all, matters: false }, 1)), ["A first-time viewer could not say why it matters.", "Lost here."]);
+});
+
+test("the choice between versions is blind, and half-finished versions are dropped", () => {
+  const items = [1, 2, 3, 4];
+  const mixed = shuffled(items, () => 0);
+  assert.deepEqual([...mixed].sort(), items);
+  assert.notDeepEqual(mixed, items);
+  assert.deepEqual(items, [1, 2, 3, 4]);
+  const good = { name: "A", opening: "a", want: "b", loss: "c", secret: "d", turn: "e", ending: "f", why: "g" };
+  assert.equal(toApproaches({ approaches: [good, { ...good, ending: "" }, null] }).length, 1);
+  assert.deepEqual(toApproaches("no"), []);
+});
+
+test("the people who test a script are never asked to fix it", () => {
+  assert.match(CRITIC_SYSTEM, /Never suggest a fix/);
+  assert.match(LINES_SYSTEM, /Never rewrite a line/);
+  for (const system of [CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, VIEWER_SYSTEM, ...Object.values(APPROACHES_SYSTEM)]) {
+    assert.doesNotMatch(system, /undefined|\[object/);
+  }
 });

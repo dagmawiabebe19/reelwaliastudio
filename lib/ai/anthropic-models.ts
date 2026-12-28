@@ -4,6 +4,9 @@ export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-6";
 /** Writes and edits every story. It always thinks first, and thinking counts as output. */
 export const STORY_MODEL = "claude-opus-5-6";
 
+/** Tests what the writer made. A different model on purpose: AI judges tend to favour writing like their own. */
+export const READER_MODEL = "claude-sonnet-5-6";
+
 /** Single source for co-pilot dropdown labels and Anthropic API model strings. */
 export const ANTHROPIC_MODELS = [
   { label: "Claude Opus 5.6", id: "claude-opus-5-6" },
