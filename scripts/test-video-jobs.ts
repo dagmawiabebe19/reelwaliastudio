@@ -87,7 +87,7 @@ import {
   blockingOf, continuesShot, HELD_UNTIL, lastFrameArgs, linkStep, writeBlocking,
 } from "@/lib/production/blocking";
 import { mentionsName } from "@/lib/production/name-match";
-import { APPROACHES_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, READERS_SYSTEM, STORY_SYSTEM, VIEWER_SYSTEM } from "@/lib/writer/prompts";
+import { APPROACHES_SYSTEM, COMPARE_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, READERS_SYSTEM, STORY_SYSTEM, VIEWER_SYSTEM } from "@/lib/writer/prompts";
 import { isBetter, onScreen, openProblems, passes, shuffled, tableRead, toApproaches, toScriptTest } from "@/lib/writer/screen";
 import { pastEpisodes, STORY_SCHEMA, storyGaps, storyOutline, toReaderNotes, toStory } from "@/lib/writer/story";
 import { verifyFalWebhook } from "@/lib/fal/webhook";
@@ -777,10 +777,10 @@ test("a screenplay is cleaned, and scans and huge files are refused", () => {
   assert.doesNotMatch(script.text, /^\d+\.$/m);
   assert.throws(() => joinPages("scan.pdf", ["", " ", ""]), /scan/);
   assert.throws(() => joinPages("long.pdf", ["word ".repeat(70_000)]), /too long/);
-  assert.match(writingPrice(0), /\$1\.20 to \$3\.20/);
+  assert.match(writingPrice(0), /\$1\.50 to \$3\.60/);
   assert.match(writingPrice(0, "usd", "story"), /\$0\.60 to \$1\.50/);
   // The story and the script each read the screenplay once in full and once from the cache.
-  assert.match(writingPrice(180_000), /\$2\.0\d to \$4\.0\d with this script/);
+  assert.match(writingPrice(180_000), /\$2\.\d\d to \$4\.\d\d with this script/);
 });
 
 test("a weak clip is made again once, within the approved amount", () => {
@@ -1710,9 +1710,12 @@ test("a script passes only when a stranger followed it, and a worse rewrite is t
   assert.equal(passes(made({ ...all, matters: false }, 0)), false);
   // An unreadable test never counts as a pass.
   assert.equal(passes(toScriptTest(null)), false);
-  assert.equal(isBetter(made({ ...all, matters: false }, 0), made(all, 2)), false);
-  assert.equal(isBetter(made(all, 3), made(all, 2)), false);
-  assert.equal(isBetter(made(all, 1), made(all, 2)), true);
+  assert.equal(isBetter(made({ ...all, matters: false }, 0), made(all, 2), true), false);
+  assert.equal(isBetter(made(all, 3), made(all, 2), null), false);
+  assert.equal(isBetter(made(all, 1), made(all, 2), null), true);
+  // A viewer who saw both unlabelled outranks the number of complaints.
+  assert.equal(isBetter(made(all, 1), made(all, 2), false), false);
+  assert.equal(isBetter(made(all, 3), made(all, 2), true), true);
   assert.deepEqual(openProblems(made({ ...all, matters: false }, 1)), ["A first-time viewer could not say why it matters.", "Lost here."]);
 });
 
@@ -1730,7 +1733,7 @@ test("the choice between versions is blind, and half-finished versions are dropp
 test("the people who test a script are never asked to fix it", () => {
   assert.match(CRITIC_SYSTEM, /Never suggest a fix/);
   assert.match(LINES_SYSTEM, /Never rewrite a line/);
-  for (const system of [CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, VIEWER_SYSTEM, ...Object.values(APPROACHES_SYSTEM)]) {
+  for (const system of [COMPARE_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, VIEWER_SYSTEM, ...Object.values(APPROACHES_SYSTEM)]) {
     assert.doesNotMatch(system, /undefined|\[object/);
   }
 });

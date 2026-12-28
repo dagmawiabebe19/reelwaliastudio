@@ -73,6 +73,7 @@ Shape of an episode
 - "hook" is the name used here for the opening, "turn" for the one real change near three quarters through, and "cliffhanger" for the last shot. hook and cliffhanger in "adaptation": one plain sentence each.
 - Each shot happens because of the one before and leaves things different from how it found them. Leave a breath after the turn.
 - Total length 60 to 90 seconds. Aim for about 80. Add up the seconds before you answer. Never longer than 90: if the story needs more room, cut an event. Use 4 to 8 shots of 8 to 20 seconds. Never many tiny clips.
+- Ten seconds holds one action, one reaction and two or three short lines. If a shot needs more, give it more seconds or cut something. A crowded shot comes back from the camera with the important beat missing.
 - Keep to 1 or 2 places and at most 4 people. Keep shots in the same place next to each other.
 - At most about 2 spoken words per second. Talk when someone needs something, and be quiet when a look is enough.
 
@@ -102,7 +103,7 @@ Each shot prompt (this is all the video model sees)
 
 ${BLOCKING_WRITING}`;
 
-const REWRITE = `\n\nThis is a rewrite\n- You wrote the script you are given. Someone who saw only the screen has told us what they understood, an actor has read the lines aloud, and an editor has listed what fails. They say what broke. How to fix it is your job.\n- Every event of the user's own that is in the script stays in it.\n- Fix causes. If viewers did not know what someone wants or stands to lose, change what happens in the scene, not only a line. You may cut, merge, reorder or replace shots. Adding an explaining line is the last resort.\n- Change every line that failed the table read, or cut it, unless it is the user's own.\n- Keep what worked. If a note is wrong, leave that part alone.\n- Return the complete episode in the same shape, with the same cast descriptions, clothes and places. In "fixes", say what you changed in up to 8 short plain sentences for someone who is not a filmmaker.\n- 60 to 90 seconds in total, never more.`;
+const REWRITE = `\n\nThis is a rewrite\n- You wrote the script you are given. Someone who saw only the screen has told us what they understood, an actor has read the lines aloud, and an editor has listed what fails. They say what broke. How to fix it is your job.\n- Every event of the user's own that is in the script stays in it.\n- Fix causes. If viewers did not know what someone wants or stands to lose, change what happens in the scene, not only a line. You may cut, merge, reorder or replace shots. Adding an explaining line is the last resort.\n- Change every line that failed the table read, or cut it, unless it is the user's own.\n- The moment the viewer would tell a friend about must survive, at least as strong. Keep what worked, word for word. If a note is wrong, or fixing it would make the scene safer and flatter, leave that part alone. Fixing three real problems well beats touching everything.\n- Return the complete episode in the same shape, with the same cast descriptions, clothes and places. In "fixes", say what you changed in up to 8 short plain sentences for someone who is not a filmmaker.\n- 60 to 90 seconds in total, never more.`;
 
 type Known = { people: string[]; places: string[] };
 
@@ -426,7 +427,8 @@ export async function rewriteEpisodePlan(input: {
       input.approach ? `The chosen way to tell this episode:\n${input.approach}` : "",
       `Your script:\n${JSON.stringify(rest)}`,
       `What someone who saw only the screen understood:\n${JSON.stringify(viewer)}\nMatches what was meant: ${JSON.stringify(understood)}`,
-      `The editor's notes:\n${notes.map((note) => `- ${note.shot ? `Shot ${note.shot}` : "Whole episode"}${note.serious ? " (serious)" : ""}: ${note.problem}`).join("\n") || "(none)"}`,
+      // Small complaints are left out: answering every one makes a script tidy and dull.
+      `The editor's notes:\n${notes.filter((note) => note.serious).map((note) => `- ${note.shot ? `Shot ${note.shot}` : "Whole episode"}: ${note.problem}`).join("\n") || "(none)"}`,
       `Lines that failed the table read:\n${lines.map((item) => `- Shot ${item.shot}: "${item.line}" ${item.fault}`).join("\n") || "(none)"}`,
       `Problems found by the software:\n${storyProblems(plan).map((p) => `- ${p}`).join("\n") || "(none)"}`,
     ]

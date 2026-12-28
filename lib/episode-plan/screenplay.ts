@@ -39,7 +39,7 @@ export function writingPrice(scriptChars: number, unit: PriceUnit = "usd", job: 
   // Opus input is $4 per million tokens, estimated at $5 because its token counts run higher. Each pair of reads costs 1.25 + 0.1 of that, as the second comes from the cache.
   const pairs = job === "all" ? 2 : 1;
   const reading = (scriptChars / 3 / 1_000_000) * 5 * 1.35 * pairs;
-  const [low, high] = { all: [1.2, 3.2], story: [0.6, 1.5], check: [0.12, 0.4], script: [0.6, 1.8], test: [0.1, 0.9] }[job].map((usd) => usd + reading);
+  const [low, high] = { all: [1.5, 3.6], story: [0.6, 1.5], check: [0.12, 0.4], script: [0.9, 2.2], test: [0.1, 0.9] }[job].map((usd) => usd + reading);
   const cost =
     unit === "credits"
       ? `about ${usdToCredits(low)} to ${usdToCredits(high)} credits`

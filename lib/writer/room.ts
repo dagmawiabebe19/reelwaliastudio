@@ -4,10 +4,10 @@ import { normalizePlan, parsePlanJson, type EpisodePlan } from "@/lib/episode-pl
 import { loadScript } from "@/lib/episode-plan/saved-script";
 import { askWriter, loadShow, sourceText, storyText, type StoryInput } from "@/lib/episode-plan/write";
 import {
-  APPROACHES_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, SEASON_CRITIC_SYSTEM, VIEWER_SYSTEM,
+  APPROACHES_SYSTEM, COMPARE_SYSTEM, CRITIC_SYSTEM, LINES_SYSTEM, PICK_SYSTEM, SEASON_CRITIC_SYSTEM, VIEWER_SYSTEM,
 } from "@/lib/writer/prompts";
 import {
-  APPROACH_SCHEMA, CRITIC_SCHEMA, LINES_SCHEMA, onScreen, PICK_SCHEMA, SEASON_NOTES_SCHEMA, shuffled, tableRead,
+  APPROACH_SCHEMA, COMPARE_SCHEMA, CRITIC_SCHEMA, LINES_SCHEMA, onScreen, PICK_SCHEMA, SEASON_NOTES_SCHEMA, shuffled, tableRead,
   toApproaches, toLineNotes, toScriptTest, toViewer, VIEWER_SCHEMA, type ScriptTest,
 } from "@/lib/writer/screen";
 import { storyGaps, toStory } from "@/lib/writer/story";
@@ -21,10 +21,10 @@ const parsed = (answer: string, problem: string): unknown => {
   return parsePlanJson(answer);
 };
 
-/** Four ways to tell it, and one picked by someone who did not write them. */
+/** Four ways to tell it, put in order by someone who did not write them. An episode is then written in full from the best two. */
 export async function chooseApproach(
   input: EpisodeInput & { for: "season" | "episode" },
-): Promise<{ approach: string; reason: string; usd: number }> {
+): Promise<{ approach: string; second: string; reason: string; usd: number }> {
   const [{ context, story, made }, script] = await Promise.all([
     loadShow(input.userId, input.seriesId, input.film, input.anime, input.story),
     input.seriesId ? loadScript(input.seriesId) : input.script,
@@ -61,9 +61,11 @@ export async function chooseApproach(
       options.map((_, i) => `Version ${i + 1}:\n${show(i)}`).join("\n\n"),
     ].filter(Boolean).join("\n\n"),
   }).catch(() => null);
-  const choice = (pick?.answer ? parsePlanJson(pick.answer) : {}) as { best?: number; reason?: string; borrow?: string; risk?: string };
+  const choice = (pick?.answer ? parsePlanJson(pick.answer) : {}) as { best?: number; second?: number; reason?: string; borrow?: string; risk?: string };
   const best = options[Number(choice.best) - 1] ? Number(choice.best) - 1 : 0;
+  const second = options[Number(choice.second) - 1] ? Number(choice.second) - 1 : -1;
   return {
+    second: episode && second >= 0 && second !== best ? show(second) : "",
     approach: [
       show(best),
       choice.borrow ? `Worth borrowing from another version: ${choice.borrow}` : "",
@@ -101,6 +103,28 @@ export async function readSeason(input: EpisodeInput): Promise<{ problems: strin
     problems: (Array.isArray(problems) ? problems : []).filter((item): item is string => typeof item === "string").map((item) => item.slice(0, 400)).slice(0, 6),
     usd,
   };
+}
+
+/** Someone who does not know which is which watches both and says which one they would carry on with. */
+export async function comparePlans(input: EpisodeInput & { plan: unknown; other: unknown }): Promise<{ better: "plan" | "other"; reason: string; usd: number }> {
+  const { known, looks } = await loadShow(input.userId, input.seriesId, input.film, input.anime, input.story);
+  const pair = shuffled([
+    { key: "plan" as const, plan: normalizePlan(input.plan, known) },
+    { key: "other" as const, plan: normalizePlan(input.other, known) },
+  ]);
+  const { answer, usd } = await askWriter({
+    userId: input.userId,
+    job: "episode-compare",
+    system: COMPARE_SYSTEM,
+    script: "",
+    schema: COMPARE_SCHEMA,
+    reader: true,
+    context: pair.map((item, i) => `Version ${i + 1}:\n${onScreen(item.plan, looks)}`).join("\n\n=====\n\n"),
+  });
+  const choice = parsed(answer, "The two versions could not be compared.") as { better?: unknown; reason?: unknown };
+  const winner = pair[Number(choice.better) - 1];
+  if (!winner) throw new Error("The two versions could not be compared.");
+  return { better: winner.key, reason: String(choice.reason ?? "").slice(0, 300), usd };
 }
 
 /** A stranger watches, an actor reads the lines, then an editor compares what got through with what was meant. */

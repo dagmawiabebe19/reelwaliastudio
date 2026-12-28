@@ -22,7 +22,7 @@ import { runScreenplayParse } from "@/lib/screenplay/parse-job";
 import { resolveActLabelForEpisode } from "@/lib/storyboard/episode-buckets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseUuid } from "@/lib/validation/uuid";
-import { chooseApproach, readSeason, testEpisodePlan } from "@/lib/writer/room";
+import { chooseApproach, comparePlans, readSeason, testEpisodePlan } from "@/lib/writer/room";
 import { toScriptTest } from "@/lib/writer/screen";
 import { storyOutline, toStory } from "@/lib/writer/story";
 
@@ -128,6 +128,16 @@ export async function testPlanAction(input: WriteInput & { story: unknown; plan:
     return await testEpisodePlan({ ...request, story: input.story, plan: input.plan });
   } catch (error) {
     return formatActionError(error, "The story check could not run.");
+  }
+}
+
+/** Two versions of an episode, watched by someone who is not told which is which. */
+export async function comparePlansAction(input: WriteInput & { story: unknown; plan: unknown; other: unknown }) {
+  try {
+    const request = await readRequest(input, "episode-compare");
+    return await comparePlans({ ...request, story: input.story, plan: input.plan, other: input.other });
+  } catch (error) {
+    return formatActionError(error, "The two versions could not be compared.");
   }
 }
 

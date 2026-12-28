@@ -8,6 +8,7 @@ import {
   approvePlanAction,
   checkStoryAction,
   chooseApproachAction,
+  comparePlansAction,
   readStoryAction,
   rewritePlanAction,
   testPlanAction,
@@ -144,7 +145,8 @@ export function NewStory({
           failed(again, "The rewrite could not be tested, so the earlier script was kept.");
           break;
         }
-        if (!isBetter(again.test, best.test)) break;
+        const seen = passes(again.test) ? null : await comparePlansAction({ ...request, plan: best.plan, other: rewritten.plan }).catch(() => null);
+        if (!isBetter(again.test, best.test, seen && "better" in seen ? seen.better === "other" : null)) break;
         best = { plan: rewritten.plan, test: again.test, fixes: [...best.fixes, ...rewritten.fixes] };
         change(best);
       }
@@ -220,6 +222,19 @@ export function NewStory({
           fixes: null,
           showTitle: from.showTitle.trim() || result.plan.showTitle || result.plan.title,
         });
+        // The second version is a bonus. If any of it fails, the first one is already safe.
+        if (chosen.second) {
+          const other = await writePlanAction({ ...requestFor(from), approach: chosen.second }).catch(() => null);
+          if (other && "plan" in other && other.plan) {
+            const seen = await comparePlansAction({ ...requestFor(from), plan: result.plan, other: other.plan }).catch(() => null);
+            if (seen && "better" in seen && seen.better === "other") {
+              from = { ...from, approach: chosen.second };
+              change({ approach: chosen.second, plan: other.plan });
+              await check(from, other.plan);
+              return;
+            }
+          }
+        }
         await check(from, result.plan);
         return;
       }
@@ -574,8 +589,8 @@ function Writing({ step, withStory }: { step: Step; withStory: boolean }) {
           { key: "readers", label: "A separate reader is looking for anything that doesn't make sense" },
         ] as const)
       : []),
-    { key: "choosing", label: "Trying four ways to tell this episode and picking one" },
-    { key: "writing", label: "Writing the script" },
+    { key: "choosing", label: "Trying four ways to tell this episode and picking the best two" },
+    { key: "writing", label: "Writing both in full, then keeping the one a viewer would rather watch" },
     { key: "testing", label: "Testing it on a first-time viewer and reading every line aloud" },
     { key: "rewriting", label: "Rewriting what they didn't follow, then testing again" },
   ];
@@ -583,7 +598,7 @@ function Writing({ step, withStory }: { step: Step; withStory: boolean }) {
   return (
     <div className="mx-auto max-w-xl py-16" role="status">
       <h1 className="font-display text-3xl tracking-tight text-foreground">Building your story</h1>
-      <p className="mt-1 text-sm text-muted">{withStory ? "Up to 25 minutes" : "Up to 15 minutes"}. Keep this page open.</p>
+      <p className="mt-1 text-sm text-muted">{withStory ? "Up to 30 minutes" : "Up to 20 minutes"}. Keep this page open.</p>
       <ol className="mt-6 space-y-3 text-sm">
         {steps.map((item, index) => {
           const active = item.key === step;

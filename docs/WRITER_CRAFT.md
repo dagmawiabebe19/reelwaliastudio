@@ -76,10 +76,10 @@ What their writers say:
 
 ## How it writes
 
-1. **Four ways to tell it.** Before a season or an episode, the writer makes four different versions of the key choices. A separate reader sees them unlabelled, in random order, and picks one.
-2. **The draft.** The writer writes the one that was picked.
+1. **Four ways to tell it.** Before a season or an episode, the writer makes four different versions of the key choices. A separate reader sees them unlabelled, in random order, and puts the best two first.
+2. **Two drafts.** An episode is written in full from both. A viewer who does not know which is which watches both and keeps one. A season is written once, from the best.
 3. **The test.** A first-time viewer gets only what can be seen and heard, with names hidden until someone says them. An actor gets only the spoken lines. Then an editor compares what the viewer understood with what was meant.
-4. **The rewrite.** The testers say what broke and never how to fix it. The writer rewrites, and it is tested again, at most twice. The better version is kept.
+4. **The rewrite.** The testers say what broke and never how to fix it. The writer rewrites, and it is tested again, at most twice. The moment the viewer would tell a friend about must survive. A rewrite is dropped if viewers follow it less well. Otherwise someone who sees both, unlabelled, picks. Counting complaints alone rewards safe scripts.
    A season story gets one critic and one rewrite, which answers the six worst problems.
 5. **What is still weak** is shown on the page. Passing means an AI viewer could follow it, not that people will like it.
 6. **After filming.** Story problems found in the finished video go back to the writer for the next episode.

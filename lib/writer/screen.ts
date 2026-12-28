@@ -15,6 +15,8 @@ export type Viewer = {
   fears: string;
   moments: { shot: number; thinks: string; lost: string; bored: boolean }[];
   next: "yes" | "maybe" | "no";
+  /** The moment they would tell a friend about. A rewrite must not lose it. */
+  best: string;
 };
 export type ScriptTest = {
   viewer: Viewer;
@@ -131,6 +133,7 @@ export function toViewer(raw: unknown): Viewer {
       .map((item) => ({ shot: shotNumber(item.shot), thinks: text(item.thinks), lost: text(item.lost), bored: item.bored === true }))
       .slice(0, 15),
     next: (["yes", "maybe", "no"] as const).find((value) => value === input.next) ?? "no",
+    best: text(input.best),
   };
 }
 
@@ -161,10 +164,10 @@ const serious = (test: ScriptTest) => test.notes.filter((note) => note.serious).
 /** A script goes on to the user when a stranger followed it and nothing serious is left. */
 export const passes = (test: ScriptTest): boolean => clear(test) === 3 && serious(test) === 0;
 
-/** A rewrite is kept only if strangers follow it at least as well. Not a claim that it is good: that is the user's call. */
-export function isBetter(next: ScriptTest, old: ScriptTest): boolean {
-  if (clear(next) !== clear(old)) return clear(next) > clear(old);
-  return serious(next) <= serious(old);
+/** A rewrite is never kept if strangers follow it less well. Otherwise a viewer who saw both, unlabelled, decides: fewer complaints is not the same as better. */
+export function isBetter(next: ScriptTest, old: ScriptTest, preferred: boolean | null): boolean {
+  if (clear(next) < clear(old)) return false;
+  return preferred ?? (clear(next) > clear(old) || serious(next) < serious(old));
 }
 
 /** What the page tells the user about the last test, in plain words. */
@@ -187,11 +190,12 @@ const BOOL = { type: "boolean" };
 export const APPROACH_SCHEMA = object({
   approaches: array(object({ name: STRING, opening: STRING, want: STRING, loss: STRING, secret: STRING, turn: STRING, ending: STRING, why: STRING })),
 });
-export const PICK_SCHEMA = object({ best: INT, reason: STRING, borrow: STRING, risk: STRING });
+export const PICK_SCHEMA = object({ best: INT, second: INT, reason: STRING, borrow: STRING, risk: STRING });
 export const VIEWER_SCHEMA = object({
   moments: array(object({ shot: INT, thinks: STRING, lost: STRING, bored: BOOL })),
-  who: STRING, wants: STRING, matters: STRING, fears: STRING, next: { type: "string", enum: ["yes", "maybe", "no"] },
+  who: STRING, wants: STRING, matters: STRING, fears: STRING, next: { type: "string", enum: ["yes", "maybe", "no"] }, best: STRING,
 });
+export const COMPARE_SCHEMA = object({ first: STRING, second: STRING, better: INT, reason: STRING });
 export const LINES_SCHEMA = object({ lines: array(object({ shot: INT, line: STRING, fault: STRING })) });
 export const CRITIC_SCHEMA = object({
   understood: object({ wants: BOOL, matters: BOOL, fears: BOOL }),
